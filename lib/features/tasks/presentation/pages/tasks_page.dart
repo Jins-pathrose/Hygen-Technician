@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hygen_technician/core/constants/colors.dart';
@@ -6,7 +8,7 @@ import 'package:hygen_technician/features/tasks/presentation/bloc/tasks_bloc.dar
 import 'package:hygen_technician/features/tasks/presentation/bloc/tasks_event.dart';
 import 'package:hygen_technician/features/tasks/presentation/bloc/tasks_state.dart';
 import 'package:hygen_technician/features/tasks/presentation/pages/task_checklist_page.dart';
-import 'package:hygen_technician/features/tasks/presentation/pages/task_completed_page.dart';
+import 'package:hygen_technician/features/tasks/presentation/pages/task_detail_page.dart';
 
 class TasksPage extends StatefulWidget {
   const TasksPage({super.key});
@@ -16,11 +18,10 @@ class TasksPage extends StatefulWidget {
 }
 
 class _TasksPageState extends State<TasksPage> {
+  // Design shows only these four filter chips.
   final List<String> _filters = [
     'All Tasks',
     'Pending',
-    'Assigned',
-    'In Progress',
     'Completed',
     'Cancelled',
   ];
@@ -42,27 +43,31 @@ class _TasksPageState extends State<TasksPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: const Color(0xFFF8FAFD),
       body: SafeArea(
         child: BlocBuilder<TasksBloc, TasksState>(
           builder: (context, state) {
             final selectedFilter =
                 (state is TasksLoaded) ? state.selectedFilter : 'All Tasks';
 
-            return RefreshIndicator(
-              onRefresh: () async {
-                context.read<TasksBloc>().add(const TasksRefreshRequested());
-              },
-              color: AppColors.primary,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildHeader(context),
-                  _buildSearchBar(context),
-                  _buildFilters(context, selectedFilter),
-                  Expanded(child: _buildBody(context, state)),
-                ],
-              ),
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeader(context),
+                _buildSearchBar(context),
+                _buildFilters(context, selectedFilter),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () async {
+                      context.read<TasksBloc>().add(
+                        const TasksRefreshRequested(),
+                      );
+                    },
+                    color: AppColors.primary,
+                    child: _buildBody(context, state),
+                  ),
+                ),
+              ],
             );
           },
         ),
@@ -146,9 +151,10 @@ class _TasksPageState extends State<TasksPage> {
     }
 
     return ListView.separated(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       itemCount: tasks.length,
-      separatorBuilder: (context, index) => const SizedBox(height: 12),
+      separatorBuilder: (context, index) => const SizedBox(height: 14),
       itemBuilder: (context, index) {
         final item = tasks[index];
         if (item is Map<String, dynamic>) {
@@ -166,18 +172,20 @@ class _TasksPageState extends State<TasksPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Tasks',
+            'Today’s Tasks',
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.bold,
+              fontSize: 22,
               color: AppColors.textPrimary,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             'Manage and track your tasks',
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: AppColors.textSecondary),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: AppColors.textSecondary,
+              fontSize: 12,
+            ),
           ),
         ],
       ),
@@ -193,19 +201,20 @@ class _TasksPageState extends State<TasksPage> {
             child: Container(
               height: 48,
               decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
+                color: const Color(0xFFEFF3F8),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: TextField(
                 controller: _searchController,
                 onChanged: (val) {
+                  setState(() {});
                   context.read<TasksBloc>().add(TasksSearchChanged(val));
                 },
                 decoration: InputDecoration(
                   hintText: 'Search by contract Id, customer or product',
                   hintStyle: const TextStyle(
                     color: Color(0xFF94A3B8),
-                    fontSize: 13,
+                    fontSize: 12,
                   ),
                   prefixIcon: const Icon(
                     Icons.search,
@@ -218,6 +227,7 @@ class _TasksPageState extends State<TasksPage> {
                             icon: const Icon(Icons.clear, size: 18),
                             onPressed: () {
                               _searchController.clear();
+                              setState(() {});
                               context.read<TasksBloc>().add(
                                 const TasksSearchChanged(''),
                               );
@@ -238,15 +248,6 @@ class _TasksPageState extends State<TasksPage> {
             ),
           ),
           const SizedBox(width: 12),
-          Container(
-            height: 48,
-            width: 48,
-            decoration: BoxDecoration(
-              color: const Color(0xFFE5F0FF),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(Icons.filter_list, color: AppColors.primary),
-          ),
         ],
       ),
     );
@@ -255,14 +256,14 @@ class _TasksPageState extends State<TasksPage> {
   Widget _buildFilters(BuildContext context, String currentFilter) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
       child: Row(
         children: List.generate(_filters.length, (index) {
           final filter = _filters[index];
           final isSelected = filter == currentFilter;
 
           return Padding(
-            padding: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.only(right: 10),
             child: GestureDetector(
               onTap: () {
                 context.read<TasksBloc>().add(TasksFilterChanged(filter));
@@ -274,15 +275,15 @@ class _TasksPageState extends State<TasksPage> {
                 ),
                 decoration: BoxDecoration(
                   color:
-                      isSelected ? AppColors.primary : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(20),
+                      isSelected ? AppColors.primary : const Color(0xFFEEF2F6),
+                  borderRadius: BorderRadius.circular(24),
                 ),
                 child: Text(
                   filter,
                   style: TextStyle(
                     color: isSelected ? Colors.white : const Color(0xFF64748B),
                     fontWeight: FontWeight.w500,
-                    fontSize: 14,
+                    fontSize: 12,
                   ),
                 ),
               ),
@@ -298,6 +299,40 @@ class TaskCard extends StatelessWidget {
   final Map<String, dynamic> task;
 
   const TaskCard({super.key, required this.task});
+
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  /// "2026-09-10" -> "Sep 10, 2026". Falls back to the raw text.
+  String _formatDate(String raw) {
+    final d = DateTime.tryParse(raw);
+    if (d == null) return raw;
+    return '${_months[d.month - 1]} ${d.day}, ${d.year}';
+  }
+
+  /// Label shown on the badge (matches the design naming).
+  String _badgeLabel(String type) {
+    final lower = type.toLowerCase();
+    if (lower.contains('amc') || lower.contains('fmc')) {
+      return 'AMC/FMC Service';
+    }
+    if (lower.contains('psc') || lower.contains('complaint')) {
+      return 'Complaint Service';
+    }
+    return type;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -379,11 +414,15 @@ class TaskCard extends StatelessWidget {
               country,
             ].where((s) => s != null && s.trim().isNotEmpty).join(', ');
 
+    final locationLink = siteDetails?['location_link']?.toString() ??
+        customerDetails?['location_link']?.toString();
+
     final date =
         task['scheduled_date']?.toString() ??
         scheduleDetails?['scheduled_date']?.toString() ??
         task['date']?.toString() ??
         'Today';
+    final displayDate = _formatDate(date);
 
     final taskId =
         contractDetails?['contract_code']?.toString() ??
@@ -430,25 +469,36 @@ class TaskCard extends StatelessWidget {
       }
     }
 
+    final isCompleted = status.toLowerCase().contains('complete');
+
     return GestureDetector(
       onTap: () {
-        if (status.toLowerCase() == 'completed') {
+        if (isCompleted) {
           Navigator.of(context).push(
-            PageRouteBuilder(
-              pageBuilder:
-                  (context, animation, secondaryAnimation) => TaskCompletedPage(
-                    rawTaskId: task['id'] ?? task['task_id'],
-                    rawTask: task,
-                    taskId: taskId,
-                    customerName: customerName,
-                    productName: productName,
-                    taskType: taskType,
-                    location: location.isNotEmpty ? location : 'Palakkad, Kerala',
-                    date: date,
-                    points: points,
-                  ),
-              transitionDuration: Duration.zero,
-              reverseTransitionDuration: Duration.zero,
+            MaterialPageRoute(
+              builder: (context) => TaskDetailPage(
+                rawTaskId: task['id'] ?? task['task_id'],
+                rawTask: task,
+                taskId: taskId,
+                customerName: customerName,
+                customerPhone: customerPhone,
+                customerLandline: customerDetails?['phone_number']?.toString() ??
+                    customer?['phone_number']?.toString() ??
+                    '',
+                productName: productName,
+                productCategory:
+                    productDetails?['category']?.toString() ?? 'Commercial',
+                productItemName:
+                    productDetails?['item_name']?.toString() ?? productName,
+                itemCode: productDetails?['item_code']?.toString() ??
+                    product?['item_code']?.toString() ??
+                    '',
+                taskType: taskType,
+                location: location.isNotEmpty ? location : 'Palakkad, Kerala',
+                date: date,
+                points: points,
+                locationLink: locationLink,
+              ),
             ),
           );
           return;
@@ -488,9 +538,14 @@ class TaskCard extends StatelessWidget {
                       task['preferred_time']?.toString() ??
                       '10:00 AM - 12:00 PM',
                   address:
+                      siteDetails?['villa_flat_no']?.toString() ??
                       siteDetails?['address']?.toString() ??
+                      customerDetails?['address_line1']?.toString() ??
                       customerDetails?['address']?.toString() ??
                       'Door No. 12/456, Green Valley Apartments, Olavakkode Road, Palakkad, Kerala - 678001',
+                  locationLink:
+                      siteDetails?['location_link']?.toString() ??
+                      customerDetails?['location_link']?.toString(),
                   points: points,
                   status: status,
                   initialStep:
@@ -502,83 +557,140 @@ class TaskCard extends StatelessWidget {
         );
       },
       child: Container(
-        constraints: const BoxConstraints(minHeight: 131),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         decoration: BoxDecoration(
-          color: const Color(0xFFFFFFFF),
-          borderRadius: BorderRadius.circular(16),
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(color: const Color(0xFFF1F5F9), width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF0F172A).withValues(alpha: 0.03),
+              blurRadius: 10,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
+            // Top: type badge (left) + points seal (right, only if completed)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildTaskTypeBadge(taskType),
-                const Spacer(),
-                _buildPointsBadge(points),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  customerName,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                    color: AppColors.textPrimary,
-                    height: 1.2,
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: _buildTaskTypeBadge(_badgeLabel(taskType)),
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  productName,
-                  style: const TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 13,
-                    height: 1.2,
-                  ),
-                ),
+                if (isCompleted) _buildPointsBadge(points, isCompleted),
               ],
             ),
-            const SizedBox(height: 8),
+            isCompleted
+                ? Transform.translate(
+                    offset: const Offset(0, -14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          customerName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color: AppColors.textPrimary,
+                            height: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          productName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 12,
+                            height: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          customerName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color: AppColors.textPrimary,
+                            height: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          productName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 12,
+                            height: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+            const SizedBox(height: 0),
+            const Divider(height: 1, thickness: 1, color: Color(0xFFE9EEF4)),
+            const SizedBox(height: 12),
+            // Bottom: location, date, status
             Row(
               children: [
                 const Icon(
                   Icons.location_on_outlined,
-                  size: 15,
+                  size: 16,
                   color: Color(0xFF94A3B8),
                 ),
-                const SizedBox(width: 4),
-                Expanded(
+                const SizedBox(width: 6),
+                Flexible(
+                  flex: 3,
                   child: Text(
                     location.isNotEmpty ? location : 'Palakkad, Kerala',
                     style: const TextStyle(
                       color: Color(0xFF64748B),
-                      fontSize: 12,
+                      fontSize: 11,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                const SizedBox(width: 16),
                 const Icon(
                   Icons.calendar_today_outlined,
-                  size: 14,
+                  size: 15,
                   color: Color(0xFF94A3B8),
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  date,
-                  style: const TextStyle(
-                    color: Color(0xFF64748B),
-                    fontSize: 12,
+                const SizedBox(width: 6),
+                Flexible(
+                  flex: 3,
+                  child: Text(
+                    displayDate,
+                    style: const TextStyle(
+                      color: Color(0xFF64748B),
+                      fontSize: 11,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const SizedBox(width: 12),
+                const Spacer(),
                 _buildStatusBadge(status),
               ],
             ),
@@ -598,10 +710,10 @@ class TaskCard extends StatelessWidget {
       textColor = const Color(0xFF0066FF);
     } else if (lower.contains('installation')) {
       bgColor = const Color(0xFFF3E8FF);
-      textColor = const Color(0xFF9333EA);
+      textColor = const Color(0xFF8B5CF6);
     } else if (lower.contains('amc') || lower.contains('fmc')) {
-      bgColor = const Color(0xFFE6FFFA);
-      textColor = const Color(0xFF0D9488);
+      bgColor = const Color(0xFFE0F7FA);
+      textColor = const Color(0xFF0BB5C9);
     } else if (lower.contains('psc') || lower.contains('complaint')) {
       bgColor = const Color(0xFFFFEEED);
       textColor = const Color(0xFFDC2626);
@@ -611,7 +723,7 @@ class TaskCard extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(6),
@@ -620,44 +732,48 @@ class TaskCard extends StatelessWidget {
         type,
         style: TextStyle(
           color: textColor,
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
   }
 
-  Widget _buildPointsBadge(String points) {
-    Color pointsColor = const Color(0xFFA855F7);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            points,
-            style: TextStyle(
-              color: pointsColor,
-              fontWeight: FontWeight.bold,
-              fontSize: 12,
-              height: 1.1,
-            ),
+  /// Scalloped "seal" badge. Purple when completed, grey otherwise.
+  Widget _buildPointsBadge(String points, bool completed) {
+    final fill = completed ? const Color(0xFFF1E8FF) : const Color(0xFFF1F3F6);
+    final textColor =
+        completed ? const Color(0xFFA855F7) : const Color(0xFF64748B);
+
+    return SizedBox(
+      width: 52,
+      height: 52,
+      child: CustomPaint(
+        painter: _SealPainter(fill),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                points,
+                style: TextStyle(
+                  color: textColor,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  height: 1.1,
+                ),
+              ),
+              const Text(
+                'Points',
+                style: TextStyle(
+                  color: Color(0xFF94A3B8),
+                  fontSize: 9,
+                  height: 1.0,
+                ),
+              ),
+            ],
           ),
-          const Text(
-            'Points',
-            style: TextStyle(
-              color: Color(0xFF94A3B8),
-              fontSize: 8,
-              height: 1.0,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -685,7 +801,7 @@ class TaskCard extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(20),
@@ -698,17 +814,53 @@ class TaskCard extends StatelessWidget {
             height: 6,
             decoration: BoxDecoration(color: textColor, shape: BoxShape.circle),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
           Text(
             status,
             style: TextStyle(
               color: textColor,
               fontSize: 11,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// Draws a 12-lobe scalloped circle (the points "seal").
+class _SealPainter extends CustomPainter {
+  final Color color;
+  const _SealPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final outer = size.width / 2;
+    final base = outer * 0.92;
+    final amp = outer * 0.08;
+    const lobes = 12;
+
+    final path = Path();
+    for (var deg = 0; deg <= 360; deg += 2) {
+      final a = deg * math.pi / 180;
+      final r = base + amp * math.cos(lobes * a);
+      final p = Offset(
+        center.dx + r * math.cos(a),
+        center.dy + r * math.sin(a),
+      );
+      if (deg == 0) {
+        path.moveTo(p.dx, p.dy);
+      } else {
+        path.lineTo(p.dx, p.dy);
+      }
+    }
+    path.close();
+
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SealPainter old) => old.color != color;
 }

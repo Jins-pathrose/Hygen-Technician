@@ -170,6 +170,10 @@ class ApiClient {
     return await dio.get('/api/technician/points/');
   }
 
+  Future<Response> getPointsSummary() async {
+    return await dio.get('/api/technician/points/summary/');
+  }
+
   Future<Response> getTaskDetails(dynamic taskId) async {
     return await dio.get('/api/technician/tasks/$taskId/');
   }

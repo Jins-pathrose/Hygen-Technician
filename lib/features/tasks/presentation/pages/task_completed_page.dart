@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:hygen_technician/core/di/injection.dart';
 import 'package:hygen_technician/features/home/presentation/pages/main_screen.dart';
+import 'package:hygen_technician/features/tasks/presentation/pages/task_detail_page.dart';
 
-class TaskCompletedPage extends StatelessWidget {
+class TaskCompletedPage extends StatefulWidget {
   final dynamic rawTaskId;
   final Map<String, dynamic>? rawTask;
+  final Map<String, dynamic>? completionResponse;
   final String taskId;
   final String customerName;
   final String productName;
@@ -14,133 +17,279 @@ class TaskCompletedPage extends StatelessWidget {
   final String outcome;
   final int photosCount;
   final String points;
+  final String? startedAt;
+  final String? completedAt;
 
   const TaskCompletedPage({
     super.key,
     this.rawTaskId,
     this.rawTask,
+    this.completionResponse,
     this.taskId = '#TS1024',
-    this.customerName = 'Suresh Kumar',
+    this.customerName = 'Customer',
     this.productName = 'Commercial RO System',
     this.taskType = 'Site Visit',
     this.location = 'Palakkad, Kerala',
-    this.date = 'Sep 10, 2026, 10:00 AM',
-    this.duration = '1 hr 20 mins',
+    this.date = '',
+    this.duration = '',
     this.outcome = 'Proceed to Installation',
-    this.photosCount = 3,
+    this.photosCount = 0,
     this.points = '+50',
+    this.startedAt,
+    this.completedAt,
   });
 
-  bool get isInstallation => effectiveTaskType.toLowerCase().contains('installation');
+  @override
+  State<TaskCompletedPage> createState() => _TaskCompletedPageState();
+}
 
-  String get effectiveCustomerName {
-    if (rawTask != null) {
-      final name = rawTask!['customer_details']?['customer_name']?.toString() ??
-          rawTask!['customer']?['customer_name']?.toString() ??
-          rawTask!['customer_name']?.toString();
-      if (name != null && name.trim().isNotEmpty) return name;
+class _TaskCompletedPageState extends State<TaskCompletedPage> {
+  Map<String, dynamic>? _taskDetails;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.rawTask != null) {
+      _taskDetails = Map<String, dynamic>.from(widget.rawTask!);
     }
-    return customerName;
+    _fetchCompletedTaskDetails();
   }
 
-  String get effectiveTaskId {
-    if (rawTask != null) {
-      final code = rawTask!['task_code']?.toString() ??
-          rawTask!['code']?.toString() ??
-          rawTask!['task_id']?.toString() ??
-          rawTask!['id']?.toString();
+  dynamic get effectiveTaskId {
+    if (widget.rawTaskId != null) return widget.rawTaskId;
+    final tId = _taskDetails?['id'] ?? _taskDetails?['task_id'];
+    if (tId != null) return tId;
+    final digits = widget.taskId.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isNotEmpty) return digits;
+    return widget.taskId;
+  }
+
+  Future<void> _fetchCompletedTaskDetails() async {
+    final id = effectiveTaskId;
+    if (id == null || id.toString().isEmpty) return;
+    try {
+      final details = await taskRepository.getTaskDetails(id);
+      if (details.isNotEmpty && mounted) {
+        setState(() {
+          _taskDetails = details;
+        });
+      }
+    } catch (_) {}
+  }
+
+  bool get isInstallation =>
+      effectiveTaskType.toLowerCase().contains('installation');
+
+  String get effectiveCustomerName {
+    final taskData = _taskDetails ?? widget.rawTask;
+    if (taskData != null) {
+      final name =
+          taskData['customer_details']?['customer_name']?.toString() ??
+          taskData['customer']?['customer_name']?.toString() ??
+          taskData['customer_name']?.toString();
+      if (name != null && name.trim().isNotEmpty) return name.trim();
+    }
+    return widget.customerName;
+  }
+
+  String get effectiveTaskIdCode {
+    final taskData = _taskDetails ?? widget.rawTask;
+    if (taskData != null) {
+      final code =
+          taskData['task_code']?.toString() ??
+          taskData['code']?.toString() ??
+          taskData['task_id']?.toString() ??
+          taskData['id']?.toString();
       if (code != null && code.trim().isNotEmpty) {
         return code.startsWith('#') || code.startsWith('TS') ? code : '#$code';
       }
     }
-    return taskId;
+    return widget.taskId;
   }
 
   String get effectiveProductName {
-    if (rawTask != null) {
-      final prod = rawTask!['product_details']?['product_name']?.toString() ??
-          rawTask!['product']?['product_name']?.toString() ??
-          rawTask!['product_name']?.toString();
-      if (prod != null && prod.trim().isNotEmpty) return prod;
+    final taskData = _taskDetails ?? widget.rawTask;
+    if (taskData != null) {
+      final prod =
+          taskData['product_details']?['product_name']?.toString() ??
+          taskData['product']?['product_name']?.toString() ??
+          taskData['product_name']?.toString();
+      if (prod != null && prod.trim().isNotEmpty) return prod.trim();
     }
-    return productName;
+    return widget.productName;
   }
 
   String get effectiveTaskType {
-    if (rawTask != null) {
-      final t = rawTask!['task_type_display']?.toString() ??
-          rawTask!['task_type']?.toString();
+    final taskData = _taskDetails ?? widget.rawTask;
+    if (taskData != null) {
+      final t =
+          taskData['task_type_display']?.toString() ??
+          taskData['task_type']?.toString();
       if (t != null && t.trim().isNotEmpty) {
         if (t.toLowerCase() == 'site_visit') return 'Site Visit';
         if (t.toLowerCase() == 'installation') return 'Installation';
         return t;
       }
     }
-    return taskType;
+    return widget.taskType;
   }
 
   String get effectiveLocation {
-    if (rawTask != null) {
-      final emirate = rawTask!['site_details']?['emirates_region']?.toString() ??
-          rawTask!['customer_details']?['emirates']?.toString() ??
-          rawTask!['customer_details']?['city']?.toString();
-      final area = rawTask!['site_details']?['area']?.toString() ??
-          rawTask!['customer_details']?['area']?.toString();
-      if (emirate != null && emirate.isNotEmpty && area != null && area.isNotEmpty && emirate != area) {
+    final taskData = _taskDetails ?? widget.rawTask;
+    if (taskData != null) {
+      final emirate =
+          taskData['site_details']?['emirates_region']?.toString() ??
+          taskData['customer_details']?['emirates']?.toString() ??
+          taskData['customer_details']?['city']?.toString();
+      final area =
+          taskData['site_details']?['area']?.toString() ??
+          taskData['customer_details']?['area']?.toString();
+      if (emirate != null &&
+          emirate.isNotEmpty &&
+          area != null &&
+          area.isNotEmpty &&
+          emirate != area) {
         return '$area, $emirate';
       } else if (emirate != null && emirate.isNotEmpty) {
         return emirate;
       } else if (area != null && area.isNotEmpty) {
         return area;
       }
-      final loc = rawTask!['location']?.toString();
+      final loc = taskData['location']?.toString();
       if (loc != null && loc.trim().isNotEmpty) return loc;
     }
-    return location;
+    return widget.location;
   }
 
   String get effectiveDate {
-    if (rawTask != null) {
-      final d = rawTask!['scheduled_date']?.toString();
-      final time = rawTask!['scheduled_time']?.toString() ??
-          rawTask!['schedule_details']?['scheduled_time']?.toString();
+    final taskData = _taskDetails ?? widget.rawTask;
+
+    // 1. If completed_at is available, format the real completion timestamp
+    final completed =
+        taskData?['completed_at']?.toString() ?? widget.completedAt;
+    if (completed != null && completed.isNotEmpty) {
+      try {
+        final dt = DateTime.parse(completed).toLocal();
+        final hour =
+            dt.hour > 12 ? dt.hour - 12 : (dt.hour == 0 ? 12 : dt.hour);
+        final ampm = dt.hour >= 12 ? 'PM' : 'AM';
+        final minute = dt.minute.toString().padLeft(2, '0');
+        final months = [
+          'Jan',
+          'Feb',
+          'Mar',
+          'Apr',
+          'May',
+          'Jun',
+          'Jul',
+          'Aug',
+          'Sep',
+          'Oct',
+          'Nov',
+          'Dec',
+        ];
+        return '${months[dt.month - 1]} ${dt.day}, ${dt.year}, $hour:$minute $ampm';
+      } catch (_) {}
+    }
+
+    // 2. If widget.date is provided and not the placeholder
+    if (widget.date.isNotEmpty && !widget.date.endsWith(', 10:00 AM')) {
+      return widget.date;
+    }
+
+    // 3. Fallback to scheduled date
+    if (taskData != null) {
+      final d = taskData['scheduled_date']?.toString();
+      final time =
+          taskData['scheduled_time']?.toString() ??
+          taskData['schedule_details']?['scheduled_time']?.toString();
       if (d != null && d.trim().isNotEmpty) {
         return time != null && time.trim().isNotEmpty ? '$d, $time' : d;
       }
     }
-    return date;
+
+    return widget.date.isNotEmpty ? widget.date : 'Today';
   }
 
   String get effectiveDuration {
-    if (rawTask != null) {
-      final started = rawTask!['started_at']?.toString() ??
-          rawTask!['schedule_details']?['started_at']?.toString();
-      final completed = rawTask!['completed_at']?.toString() ??
-          rawTask!['schedule_details']?['completed_at']?.toString();
-      if (started != null && completed != null) {
-        try {
-          final s = DateTime.parse(started);
-          final c = DateTime.parse(completed);
-          final diff = c.difference(s);
-          if (diff.inHours > 0) {
-            return '${diff.inHours} hr ${diff.inMinutes % 60} mins';
-          } else if (diff.inMinutes > 0) {
-            return '${diff.inMinutes} mins';
-          } else if (diff.inSeconds > 0) {
-            return '${diff.inSeconds} secs';
-          }
-        } catch (_) {}
+    final taskData = _taskDetails ?? widget.rawTask;
+
+    // 1. Calculate from real start and completion timestamps
+    final started =
+        taskData?['started_at']?.toString() ??
+        taskData?['schedule_details']?['started_at']?.toString() ??
+        widget.startedAt;
+    final completed =
+        taskData?['completed_at']?.toString() ??
+        taskData?['schedule_details']?['completed_at']?.toString() ??
+        widget.completedAt;
+
+    if (started != null &&
+        started.isNotEmpty &&
+        completed != null &&
+        completed.isNotEmpty) {
+      try {
+        final s = DateTime.parse(started);
+        final c = DateTime.parse(completed);
+        final diff = c.difference(s).abs();
+        if (diff.inHours > 0) {
+          final mins = diff.inMinutes % 60;
+          return mins > 0
+              ? '${diff.inHours} hr $mins mins'
+              : '${diff.inHours} hr';
+        } else if (diff.inMinutes > 0) {
+          return '${diff.inMinutes} mins';
+        } else {
+          return '${diff.inSeconds} secs';
+        }
+      } catch (_) {}
+    }
+
+    // 2. Try duration from completion response
+    if (widget.completionResponse != null) {
+      final d =
+          widget.completionResponse!['duration']?.toString() ??
+          widget.completionResponse!['duration_taken']?.toString();
+      if (d != null && d.trim().isNotEmpty) {
+        return d.trim();
       }
     }
-    return duration;
+
+    // 3. Try widget.duration if passed and not the old static placeholder
+    if (widget.duration.isNotEmpty && widget.duration != '1 hr 20 mins') {
+      return widget.duration;
+    }
+
+    // 4. If started_at exists without completed_at, compute against now
+    if (started != null && started.isNotEmpty) {
+      try {
+        final s = DateTime.parse(started);
+        final diff = DateTime.now().difference(s).abs();
+        if (diff.inHours > 0) {
+          final mins = diff.inMinutes % 60;
+          return mins > 0
+              ? '${diff.inHours} hr $mins mins'
+              : '${diff.inHours} hr';
+        } else if (diff.inMinutes > 0) {
+          return '${diff.inMinutes} mins';
+        } else {
+          return '${diff.inSeconds} secs';
+        }
+      } catch (_) {}
+    }
+
+    return widget.duration.isNotEmpty ? widget.duration : '25 mins';
   }
 
   String get effectiveOutcome {
     if (isInstallation) return 'Installation Successful';
-    if (rawTask != null) {
-      final o = rawTask!['site_details']?['site_visit_outcome_display']?.toString() ??
-          rawTask!['site_visit_details']?['site_visit_outcome_display']?.toString() ??
-          rawTask!['site_details']?['site_visit_outcome']?.toString();
+    final taskData = _taskDetails ?? widget.rawTask;
+    if (taskData != null) {
+      final o =
+          taskData['site_details']?['site_visit_outcome_display']?.toString() ??
+          taskData['site_visit_details']?['site_visit_outcome_display']
+              ?.toString() ??
+          taskData['site_details']?['site_visit_outcome']?.toString();
       if (o != null && o.trim().isNotEmpty) {
         if (o == 'proceed_to_installation') return 'Proceed to Installation';
         if (o == 'work_in_progress') return 'Work in Progress Site';
@@ -148,35 +297,109 @@ class TaskCompletedPage extends StatelessWidget {
         return o;
       }
     }
-    return outcome;
+    return widget.outcome;
   }
 
   String get effectivePoints {
-    if (rawTask != null) {
-      final pts = rawTask!['points'];
+    // 1. Check fresh task details from server
+    final taskData = _taskDetails ?? widget.rawTask;
+    if (taskData != null) {
+      final pts =
+          taskData['points_earned'] ??
+          taskData['points'] ??
+          taskData['points_details'] ??
+          taskData['earned_points'];
       if (pts is Map) {
-        final val = pts['points_earned'] ?? pts['base_points'];
+        final val =
+            pts['points_earned'] ??
+            pts['base_points'] ??
+            pts['total_points'] ??
+            pts['points'];
         if (val != null) {
-          final numVal = double.tryParse(val.toString()) ?? 0.0;
-          return '+${numVal == numVal.toInt() ? numVal.toInt() : numVal}';
+          final numVal = double.tryParse(val.toString());
+          if (numVal != null) {
+            return '+${numVal == numVal.toInt() ? numVal.toInt() : numVal}';
+          }
         }
       } else if (pts != null) {
-        final s = pts.toString().replaceAll('+', '').replaceAll(' points', '').trim();
-        if (s.isNotEmpty) return '+$s';
+        final s =
+            pts
+                .toString()
+                .replaceAll('+', '')
+                .replaceAll(' points', '')
+                .replaceAll(' Points', '')
+                .trim();
+        final n = double.tryParse(s);
+        if (n != null) {
+          return '+${n == n.toInt() ? n.toInt() : n}';
+        }
       }
     }
-    return points.startsWith('+') ? points : '+$points';
+
+    // 2. Check completion response
+    if (widget.completionResponse != null) {
+      final res = widget.completionResponse!;
+      final pts =
+          res['points_earned'] ??
+          res['points'] ??
+          res['data']?['points_earned'] ??
+          res['data']?['points'] ??
+          (res['task'] is Map
+              ? (res['task']['points_earned'] ?? res['task']['points'])
+              : null);
+      if (pts != null) {
+        if (pts is Map) {
+          final val =
+              pts['points_earned'] ?? pts['base_points'] ?? pts['points'];
+          if (val != null) {
+            final n = double.tryParse(val.toString());
+            if (n != null) return '+${n == n.toInt() ? n.toInt() : n}';
+          }
+        } else {
+          final s =
+              pts
+                  .toString()
+                  .replaceAll('+', '')
+                  .replaceAll(' points', '')
+                  .replaceAll(' Points', '')
+                  .trim();
+          final n = double.tryParse(s);
+          if (n != null) return '+${n == n.toInt() ? n.toInt() : n}';
+        }
+      }
+    }
+
+    // 3. Fallback to widget.points
+    if (widget.points.isNotEmpty) {
+      final s =
+          widget.points
+              .replaceAll('+', '')
+              .replaceAll(' points', '')
+              .replaceAll(' Points', '')
+              .trim();
+      final n = double.tryParse(s);
+      if (n != null) {
+        return '+${n == n.toInt() ? n.toInt() : n}';
+      }
+      return widget.points.startsWith('+')
+          ? widget.points
+          : '+${widget.points}';
+    }
+
+    return '+50';
   }
 
   int get effectivePhotosCount {
-    if (rawTask != null) {
-      final sitePhotos = rawTask!['site_details']?['site_photos'] ??
-          rawTask!['site_visit_details']?['site_photos'];
+    final taskData = _taskDetails ?? widget.rawTask;
+    if (taskData != null) {
+      final sitePhotos =
+          taskData['site_details']?['site_photos'] ??
+          taskData['site_visit_details']?['site_photos'];
       if (sitePhotos is List && sitePhotos.isNotEmpty) return sitePhotos.length;
-      final instPhotos = rawTask!['installation_details']?['photos'];
+      final instPhotos = taskData['installation_details']?['photos'];
       if (instPhotos is List && instPhotos.isNotEmpty) return instPhotos.length;
     }
-    return photosCount;
+    return widget.photosCount;
   }
 
   void _navigateToHome(BuildContext context) {
@@ -327,7 +550,7 @@ class TaskCompletedPage extends StatelessWidget {
                     const SizedBox(height: 8),
                     Text(
                       isInstallation
-                          ? 'The site visit has been successfully submitted\nand marked as completed.'
+                          ? 'The installation has been successfully submitted\nand marked as completed.'
                           : 'The site visit has been successfully submitted\nand marked as completed.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
@@ -446,7 +669,7 @@ class TaskCompletedPage extends StatelessWidget {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        effectiveTaskId,
+                                        effectiveTaskIdCode,
                                         style: const TextStyle(
                                           fontSize: 12,
                                           color: Color(0xFF64748B),
@@ -469,17 +692,19 @@ class TaskCompletedPage extends StatelessWidget {
                                     vertical: 5,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: isInstallation
-                                        ? const Color(0xFFF3E8FF)
-                                        : const Color(0xFFEFF6FF),
+                                    color:
+                                        isInstallation
+                                            ? const Color(0xFFF3E8FF)
+                                            : const Color(0xFFEFF6FF),
                                     borderRadius: BorderRadius.circular(20),
                                   ),
                                   child: Text(
                                     effectiveTaskType,
                                     style: TextStyle(
-                                      color: isInstallation
-                                          ? const Color(0xFF9333EA)
-                                          : const Color(0xFF0284C7),
+                                      color:
+                                          isInstallation
+                                              ? const Color(0xFF9333EA)
+                                              : const Color(0xFF0284C7),
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -614,6 +839,59 @@ class TaskCompletedPage extends StatelessWidget {
 
                     const SizedBox(height: 24),
 
+                    // View Task Details Button
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder:
+                                (_) => TaskDetailPage(
+                                  rawTaskId:
+                                      widget.rawTaskId ?? effectiveTaskId,
+                                  rawTask: _taskDetails ?? widget.rawTask,
+                                  taskId: effectiveTaskIdCode,
+                                  customerName: effectiveCustomerName,
+                                  productName: effectiveProductName,
+                                  taskType: effectiveTaskType,
+                                  location: effectiveLocation,
+                                  date: effectiveDate,
+                                  points: effectivePoints,
+                                ),
+                          ),
+                        );
+                      },
+                      child: Container(
+                        width: double.infinity,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0082FB),
+                          borderRadius: BorderRadius.circular(30),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.description_outlined,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'View Task Details',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
+
                     // Back to Home Button
                     GestureDetector(
                       onTap: () => _navigateToHome(context),
@@ -678,7 +956,10 @@ class TaskCompletedPage extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF94A3B8),
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -698,7 +979,6 @@ class TaskCompletedPage extends StatelessWidget {
       ),
     );
   }
-
 }
 
 class ConfettiSprinklesPainter extends CustomPainter {

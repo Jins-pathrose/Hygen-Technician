@@ -28,7 +28,19 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     }
 
     try {
-      final todayData = await taskRepository.getTodayTasks();
+      final todayDataFuture = taskRepository.getTodayTasks();
+      final pointsSummaryFuture = taskRepository
+          .getPointsSummary()
+          .catchError((_) => <String, dynamic>{});
+
+      final results = await Future.wait([
+        todayDataFuture,
+        pointsSummaryFuture,
+      ]);
+
+      final todayData = results[0];
+      final pointsSummary = results[1];
+
       final summary = (todayData['summary'] is Map<String, dynamic>)
           ? todayData['summary'] as Map<String, dynamic>
           : <String, dynamic>{};
@@ -47,6 +59,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
 
       emit(HomeLoaded(
         summary: summary,
+        pointsSummary: pointsSummary,
         todayTasks: todayTasks,
         selectedDateTasks: dateTasks,
         selectedDate: todayDate,
@@ -79,7 +92,19 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     }
 
     try {
-      final todayData = await taskRepository.getTodayTasks();
+      final todayDataFuture = taskRepository.getTodayTasks();
+      final pointsSummaryFuture = taskRepository
+          .getPointsSummary()
+          .catchError((_) => <String, dynamic>{});
+
+      final results = await Future.wait([
+        todayDataFuture,
+        pointsSummaryFuture,
+      ]);
+
+      final todayData = results[0];
+      final pointsSummary = results[1];
+
       final summary = (todayData['summary'] is Map<String, dynamic>)
           ? todayData['summary'] as Map<String, dynamic>
           : <String, dynamic>{};
@@ -92,6 +117,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
 
       emit(HomeLoaded(
         summary: summary,
+        pointsSummary: pointsSummary,
         todayTasks: todayTasks,
         selectedDateTasks: dateTasks,
         selectedDate: currentDate,

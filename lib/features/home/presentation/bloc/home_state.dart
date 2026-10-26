@@ -17,6 +17,7 @@ class HomeLoading extends HomeState {
 
 class HomeLoaded extends HomeState {
   final Map<String, dynamic> summary;
+  final Map<String, dynamic> pointsSummary;
   final List<dynamic> todayTasks;
   final List<dynamic> selectedDateTasks;
   final DateTime selectedDate;
@@ -27,6 +28,7 @@ class HomeLoaded extends HomeState {
 
   const HomeLoaded({
     this.summary = const {},
+    this.pointsSummary = const {},
     this.todayTasks = const [],
     this.selectedDateTasks = const [],
     required this.selectedDate,
@@ -38,6 +40,7 @@ class HomeLoaded extends HomeState {
 
   HomeLoaded copyWith({
     Map<String, dynamic>? summary,
+    Map<String, dynamic>? pointsSummary,
     List<dynamic>? todayTasks,
     List<dynamic>? selectedDateTasks,
     DateTime? selectedDate,
@@ -48,6 +51,7 @@ class HomeLoaded extends HomeState {
   }) {
     return HomeLoaded(
       summary: summary ?? this.summary,
+      pointsSummary: pointsSummary ?? this.pointsSummary,
       todayTasks: todayTasks ?? this.todayTasks,
       selectedDateTasks: selectedDateTasks ?? this.selectedDateTasks,
       selectedDate: selectedDate ?? this.selectedDate,
@@ -61,6 +65,7 @@ class HomeLoaded extends HomeState {
   @override
   List<Object?> get props => [
         summary,
+        pointsSummary,
         todayTasks,
         selectedDateTasks,
         selectedDate,

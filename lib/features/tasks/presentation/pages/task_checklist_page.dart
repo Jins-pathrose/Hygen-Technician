@@ -13,6 +13,7 @@ import 'package:hygen_technician/features/home/presentation/pages/main_screen.da
 import 'package:hygen_technician/features/tasks/presentation/bloc/tasks_bloc.dart';
 import 'package:hygen_technician/features/tasks/presentation/bloc/tasks_event.dart';
 import 'package:hygen_technician/features/tasks/presentation/pages/task_completed_page.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class TaskChecklistPage extends StatefulWidget {
   final dynamic rawTaskId;
@@ -34,6 +35,7 @@ class TaskChecklistPage extends StatefulWidget {
   final String points;
   final String status;
   final int initialStep;
+  final String? locationLink;
 
   const TaskChecklistPage({
     super.key,
@@ -57,6 +59,7 @@ class TaskChecklistPage extends StatefulWidget {
     this.points = '+50',
     this.status = 'Pending',
     this.initialStep = 0,
+    this.locationLink,
   });
 
   @override
@@ -73,6 +76,16 @@ class _ProductItem {
   final int id;
   final String name;
   const _ProductItem({required this.id, required this.name});
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _ProductItem &&
+          runtimeType == other.runtimeType &&
+          id == other.id;
+
+  @override
+  int get hashCode => id.hashCode;
 }
 
 enum _BtnStyle { filled, tonal, outlined }
@@ -93,15 +106,34 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   bool _isStartingTask = false;
   bool _isCompletingTask = false;
   bool _isSavingStep = false;
+  DateTime? _taskStartedAt;
 
   Map<String, dynamic>? _taskDetails;
 
+  String _formatDuration(DateTime start, DateTime end) {
+    final diff = end.difference(start).abs();
+    if (diff.inHours > 0) {
+      final mins = diff.inMinutes % 60;
+      return mins > 0 ? '${diff.inHours} hr $mins mins' : '${diff.inHours} hr';
+    } else if (diff.inMinutes > 0) {
+      return '${diff.inMinutes} mins';
+    } else if (diff.inSeconds > 0) {
+      return '${diff.inSeconds} secs';
+    } else {
+      return '1 min';
+    }
+  }
+
   bool get isInstallation {
     final t = widget.taskType.toLowerCase();
-    final rawType = widget.rawTask?['task_type']?.toString().toLowerCase() ?? '';
-    final rawTypeDisplay = widget.rawTask?['task_type_display']?.toString().toLowerCase() ?? '';
-    final fetchedType = _taskDetails?['task_type']?.toString().toLowerCase() ?? '';
-    final fetchedTypeDisplay = _taskDetails?['task_type_display']?.toString().toLowerCase() ?? '';
+    final rawType =
+        widget.rawTask?['task_type']?.toString().toLowerCase() ?? '';
+    final rawTypeDisplay =
+        widget.rawTask?['task_type_display']?.toString().toLowerCase() ?? '';
+    final fetchedType =
+        _taskDetails?['task_type']?.toString().toLowerCase() ?? '';
+    final fetchedTypeDisplay =
+        _taskDetails?['task_type_display']?.toString().toLowerCase() ?? '';
     return t.contains('installation') ||
         rawType.contains('installation') ||
         rawTypeDisplay.contains('installation') ||
@@ -121,6 +153,138 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
       _taskDetails?['customer_details']?['contact_number']?.toString() ??
       _taskDetails?['customer']?['contact_number']?.toString() ??
       widget.customerPhone;
+
+  String? get siteLocationLink {
+    final s1 = _taskDetails?['site_details']?['location_link']?.toString();
+    if (s1 != null && s1.trim().isNotEmpty) return s1.trim();
+    final s2 = widget.rawTask?['site_details']?['location_link']?.toString();
+    if (s2 != null && s2.trim().isNotEmpty) return s2.trim();
+    return null;
+  }
+
+  String? get customerLocationLink {
+    final c1 = _taskDetails?['customer_details']?['location_link']?.toString();
+    if (c1 != null && c1.trim().isNotEmpty) return c1.trim();
+    final c2 =
+        widget.rawTask?['customer_details']?['location_link']?.toString();
+    if (c2 != null && c2.trim().isNotEmpty) return c2.trim();
+    return null;
+  }
+
+  String? get effectiveLocationLink {
+    final siteLink = siteLocationLink;
+    if (siteLink != null) return siteLink;
+
+    final custLink = customerLocationLink;
+    if (custLink != null) return custLink;
+
+    final top1 = _taskDetails?['location_link']?.toString();
+    if (top1 != null && top1.trim().isNotEmpty) return top1.trim();
+    final top2 = widget.rawTask?['location_link']?.toString();
+    if (top2 != null && top2.trim().isNotEmpty) return top2.trim();
+
+    if (widget.locationLink != null && widget.locationLink!.trim().isNotEmpty) {
+      return widget.locationLink!.trim();
+    }
+    return null;
+  }
+
+  String get effectiveAddress {
+    final siteDetails =
+        _taskDetails?['site_details'] as Map? ??
+        widget.rawTask?['site_details'] as Map?;
+    final villaFlat = siteDetails?['villa_flat_no']?.toString();
+    final siteAddr = siteDetails?['address']?.toString();
+    if (villaFlat != null && villaFlat.trim().isNotEmpty)
+      return villaFlat.trim();
+    if (siteAddr != null && siteAddr.trim().isNotEmpty) return siteAddr.trim();
+
+    final customerDetails =
+        _taskDetails?['customer_details'] as Map? ??
+        widget.rawTask?['customer_details'] as Map?;
+    final line1 = customerDetails?['address_line1']?.toString();
+    final line2 = customerDetails?['address_line2']?.toString();
+    final city = customerDetails?['city']?.toString();
+    final custAddr = [
+      line1,
+      line2,
+      city,
+    ].where((s) => s != null && s.trim().isNotEmpty).join(', ');
+    if (custAddr.isNotEmpty) return custAddr;
+
+    final customerAddr = customerDetails?['address']?.toString();
+    if (customerAddr != null && customerAddr.trim().isNotEmpty) {
+      return customerAddr.trim();
+    }
+
+    return widget.address;
+  }
+
+  String get effectiveArea {
+    final siteDetails =
+        _taskDetails?['site_details'] as Map? ??
+        widget.rawTask?['site_details'] as Map?;
+    final siteArea = siteDetails?['area']?.toString();
+    if (siteArea != null && siteArea.trim().isNotEmpty) return siteArea.trim();
+
+    final customerDetails =
+        _taskDetails?['customer_details'] as Map? ??
+        widget.rawTask?['customer_details'] as Map?;
+    final custArea = customerDetails?['area']?.toString();
+    if (custArea != null && custArea.trim().isNotEmpty) return custArea.trim();
+
+    return widget.location.split(',').first.trim();
+  }
+
+  String get effectiveSiteContactPerson {
+    final siteDetails =
+        _taskDetails?['site_details'] as Map? ??
+        widget.rawTask?['site_details'] as Map?;
+    final cp = siteDetails?['contact_person']?.toString();
+    if (cp != null && cp.trim().isNotEmpty) return cp.trim();
+    return effectiveCustomerName;
+  }
+
+  String get effectiveSiteContactNumber {
+    final siteDetails =
+        _taskDetails?['site_details'] as Map? ??
+        widget.rawTask?['site_details'] as Map?;
+    final cn = siteDetails?['contact_number']?.toString();
+    if (cn != null && cn.trim().isNotEmpty) return cn.trim();
+    return effectiveCustomerPhone;
+  }
+
+  Future<void> _openLocationLink(String urlString) async {
+    final cleanUrl = urlString.trim();
+    if (cleanUrl.isEmpty) return;
+    try {
+      final uri = Uri.parse(cleanUrl);
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) {
+        final fallbackLaunched = await launchUrl(uri);
+        if (!fallbackLaunched && mounted) {
+          _copyAndNotify(cleanUrl);
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        _copyAndNotify(cleanUrl);
+      }
+    }
+  }
+
+  void _copyAndNotify(String url) {
+    Clipboard.setData(ClipboardData(text: url));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Location link copied to clipboard'),
+        action: SnackBarAction(label: 'OK', onPressed: () {}),
+      ),
+    );
+  }
 
   dynamic get effectiveTaskId {
     if (widget.rawTaskId != null) return widget.rawTaskId;
@@ -147,9 +311,9 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   // Step 2 (Site Visit Details)
   final List<_SitePhoto> _photos = [];
   final TextEditingController _tdsController = TextEditingController();
-  bool _waterReady = true;
-  bool _electricityReady = true;
-  bool _siteReady = true;
+  bool _waterReady = false;
+  bool _electricityReady = false;
+  bool _siteReady = false;
 
   List<_ProductItem> _productOptions = [
     const _ProductItem(id: 1, name: 'PureFlow D100'),
@@ -157,6 +321,8 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
     const _ProductItem(id: 3, name: 'PureFlow D200 UV'),
   ];
   _ProductItem? _selectedProduct;
+  bool _isManualProduct = false;
+  late final TextEditingController _manualProductController;
 
   late final TextEditingController _materialsController;
   late final TextEditingController _thirdPartyController;
@@ -177,12 +343,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   late final TextEditingController _inputTdsController;
   late final TextEditingController _outputTdsController;
 
-  final List<String> _selectedParts = [
-    'Inlet Pipe',
-    'Drain Pipe',
-    'Wall Bracket',
-    'Screws & Fittings',
-  ];
+  final List<String> _selectedParts = [];
   final TextEditingController _partsInputController = TextEditingController();
 
   String _serviceStageDone = 'S1 – Site Preparation & Mounting';
@@ -197,7 +358,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   late final TextEditingController _installationNotesController;
   final List<_SitePhoto> _installationPhotos = [];
 
-  String _paymentMode = 'UPI';
+  String _paymentMode = 'Cash';
   late final TextEditingController _paymentAmountController;
 
   // Step 4 (OTP) - 4 digits
@@ -211,17 +372,32 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   String? _generatedOtp;
 
   String _normalizePaymentMode(String mode) {
-    final lower = mode.toLowerCase();
+    final lower = mode.trim().toLowerCase();
     if (lower.contains('cash')) return 'cash';
-    if (lower.contains('bank')) return 'bank_transfer';
-    if (lower.contains('upi')) return 'upi';
-    if (lower.contains('card')) return 'card';
-    if (lower.contains('cheque')) return 'cheque';
-    return lower;
+    if (lower.contains('cheque') || lower.contains('check')) return 'cheque';
+    if (lower.contains('wire') || lower.contains('wired'))
+      return 'wired_transfer';
+    if (lower.contains('pos')) return 'pos';
+    if (lower.contains('link')) return 'payment_link';
+    if (lower.contains('tabby')) return 'tabby';
+    return lower.replaceAll(' ', '_');
+  }
+
+  String _parsePaymentMode(dynamic raw) {
+    if (raw == null) return 'Cash';
+    final s = raw.toString().trim().toUpperCase();
+    if (s.contains('CHEQUE') || s.contains('CHECK')) return 'Cheque';
+    if (s.contains('WIRE')) return 'Wired Transfer';
+    if (s.contains('POS')) return 'POS';
+    if (s.contains('LINK')) return 'Payment Link';
+    if (s.contains('TABBY')) return 'Tabby';
+    if (s.contains('CASH')) return 'Cash';
+    return 'Cash';
   }
 
   String _formatPaymentAmount(String raw) {
-    final clean = raw.replaceAll(',', '').replaceAll(RegExp(r'[^0-9.]'), '').trim();
+    final clean =
+        raw.replaceAll(',', '').replaceAll(RegExp(r'[^0-9.]'), '').trim();
     if (clean.isEmpty) return '0.00';
     final parsed = double.tryParse(clean);
     if (parsed != null) {
@@ -232,7 +408,8 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
 
   void _setOtpDigits(String otp) {
     _generatedOtp = otp;
-    if (otp.length != _otpControllers.length && (otp.length == 4 || otp.length == 6)) {
+    if (otp.length != _otpControllers.length &&
+        (otp.length == 4 || otp.length == 6)) {
       while (_otpControllers.length < otp.length) {
         _otpControllers.add(TextEditingController());
         _otpFocusNodes.add(FocusNode());
@@ -250,22 +427,37 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   @override
   void initState() {
     super.initState();
+    final rawStarted =
+        widget.rawTask?['started_at']?.toString() ??
+        widget.rawTask?['schedule_details']?['started_at']?.toString();
+    if (rawStarted != null && rawStarted.isNotEmpty) {
+      try {
+        _taskStartedAt = DateTime.parse(rawStarted);
+      } catch (_) {}
+    }
+    final rawStatus = widget.status.toLowerCase();
+    if (_taskStartedAt == null &&
+        (rawStatus == 'in_progress' || rawStatus == 'in progress')) {
+      _taskStartedAt = DateTime.now();
+    }
+
     if (widget.status.toLowerCase() == 'completed') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           Navigator.of(context).pushReplacement(
             MaterialPageRoute(
-              builder: (_) => TaskCompletedPage(
-                rawTaskId: widget.rawTaskId,
-                rawTask: widget.rawTask,
-                taskId: widget.taskId,
-                customerName: widget.customerName,
-                productName: widget.productName,
-                taskType: widget.taskType,
-                location: widget.location,
-                date: widget.date,
-                points: widget.points,
-              ),
+              builder:
+                  (_) => TaskCompletedPage(
+                    rawTaskId: widget.rawTaskId ?? effectiveTaskId,
+                    rawTask: widget.rawTask,
+                    taskId: widget.taskId,
+                    customerName: effectiveCustomerName,
+                    productName: widget.productName,
+                    taskType: widget.taskType,
+                    location: widget.location,
+                    date: widget.date,
+                    points: widget.points,
+                  ),
             ),
           );
         }
@@ -275,47 +467,48 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
     _selectedProduct = _productOptions.first;
     _fetchProducts();
 
-    _remarksController = TextEditingController(
-      text: 'Installation scheduled next week',
-    );
-    _materialsController = TextEditingController(
-      text: 'Standard Drill, Ladder',
-    );
-    _thirdPartyController = TextEditingController(
-      text: 'Electrical socket by customer',
-    );
+    _manualProductController = TextEditingController(text: '');
+    _remarksController = TextEditingController(text: '');
+    _materialsController = TextEditingController(text: '');
+    _thirdPartyController = TextEditingController(text: '');
 
     // Initialize installation controllers
     final inst = widget.rawTask?['installation_details'];
     if (inst is Map) {
-      if (inst['service_type'] != null && inst['service_type'].toString().isNotEmpty) {
+      if (inst['service_type'] != null &&
+          inst['service_type'].toString().isNotEmpty) {
         final s = inst['service_type'].toString();
         if (!_serviceTypeOptions.contains(s)) _serviceTypeOptions.add(s);
         _serviceType = s;
       }
       _inputTdsController = TextEditingController(
-        text: inst['input_tds']?.toString().isNotEmpty == true
-            ? inst['input_tds'].toString()
-            : '320',
+        text:
+            inst['input_tds']?.toString().isNotEmpty == true
+                ? inst['input_tds'].toString()
+                : '',
       );
       _outputTdsController = TextEditingController(
-        text: inst['output_tds']?.toString().isNotEmpty == true
-            ? inst['output_tds'].toString()
-            : '18',
+        text:
+            inst['output_tds']?.toString().isNotEmpty == true
+                ? inst['output_tds'].toString()
+                : '',
       );
-      if (inst['parts_used'] != null && inst['parts_used'].toString().isNotEmpty) {
-        final partsList = inst['parts_used']
-            .toString()
-            .split(',')
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toList();
+      if (inst['parts_used'] != null &&
+          inst['parts_used'].toString().isNotEmpty) {
+        final partsList =
+            inst['parts_used']
+                .toString()
+                .split(',')
+                .map((e) => e.trim())
+                .where((e) => e.isNotEmpty)
+                .toList();
         if (partsList.isNotEmpty) {
           _selectedParts.clear();
           _selectedParts.addAll(partsList);
         }
       }
-      if (inst['service_stage_done'] != null && inst['service_stage_done'].toString().isNotEmpty) {
+      if (inst['service_stage_done'] != null &&
+          inst['service_stage_done'].toString().isNotEmpty) {
         final s = inst['service_stage_done'].toString();
         if (!_serviceStageOptions.contains(s)) _serviceStageOptions.add(s);
         _serviceStageDone = s;
@@ -323,26 +516,21 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
       _installationNotesController = TextEditingController(
         text: inst['additional_notes']?.toString() ?? '',
       );
-      if (inst['payment_mode'] != null && inst['payment_mode'].toString().isNotEmpty) {
-        final pm = inst['payment_mode'].toString().toUpperCase();
-        if (pm.contains('CASH')) {
-          _paymentMode = 'Cash';
-        } else if (pm.contains('BANK')) {
-          _paymentMode = 'Bank Transfer';
-        } else {
-          _paymentMode = 'UPI';
-        }
+      if (inst['payment_mode'] != null &&
+          inst['payment_mode'].toString().isNotEmpty) {
+        _paymentMode = _parsePaymentMode(inst['payment_mode']);
       }
       _paymentAmountController = TextEditingController(
-        text: inst['payment_collected']?.toString().isNotEmpty == true
-            ? inst['payment_collected'].toString()
-            : '3,500',
+        text:
+            inst['payment_collected']?.toString().isNotEmpty == true
+                ? inst['payment_collected'].toString()
+                : (widget.rawTask?['payment_collected']?.toString() ?? ''),
       );
     } else {
-      _inputTdsController = TextEditingController(text: '320');
-      _outputTdsController = TextEditingController(text: '18');
+      _inputTdsController = TextEditingController(text: '');
+      _outputTdsController = TextEditingController(text: '');
       _installationNotesController = TextEditingController();
-      _paymentAmountController = TextEditingController(text: '3,500');
+      _paymentAmountController = TextEditingController(text: '');
     }
 
     _fetchTaskDetails();
@@ -355,51 +543,65 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
       if (details.isNotEmpty && mounted) {
         setState(() {
           _taskDetails = details;
+          final startedStr =
+              details['started_at']?.toString() ??
+              details['schedule_details']?['started_at']?.toString();
+          if (startedStr != null && startedStr.isNotEmpty) {
+            try {
+              _taskStartedAt = DateTime.parse(startedStr);
+            } catch (_) {}
+          }
           final inst = details['installation_details'];
           if (inst is Map) {
-            if (inst['service_type'] != null && inst['service_type'].toString().isNotEmpty) {
+            if (inst['service_type'] != null &&
+                inst['service_type'].toString().isNotEmpty) {
               final s = inst['service_type'].toString();
               if (!_serviceTypeOptions.contains(s)) _serviceTypeOptions.add(s);
               _serviceType = s;
             }
-            if (inst['input_tds'] != null && inst['input_tds'].toString().isNotEmpty) {
+            if (inst['input_tds'] != null &&
+                inst['input_tds'].toString().isNotEmpty) {
               _inputTdsController.text = inst['input_tds'].toString();
             }
-            if (inst['output_tds'] != null && inst['output_tds'].toString().isNotEmpty) {
+            if (inst['output_tds'] != null &&
+                inst['output_tds'].toString().isNotEmpty) {
               _outputTdsController.text = inst['output_tds'].toString();
             }
-            if (inst['parts_used'] != null && inst['parts_used'].toString().isNotEmpty) {
-              final partsList = inst['parts_used']
-                  .toString()
-                  .split(',')
-                  .map((e) => e.trim())
-                  .where((e) => e.isNotEmpty)
-                  .toList();
+            if (inst['parts_used'] != null &&
+                inst['parts_used'].toString().isNotEmpty) {
+              final partsList =
+                  inst['parts_used']
+                      .toString()
+                      .split(',')
+                      .map((e) => e.trim())
+                      .where((e) => e.isNotEmpty)
+                      .toList();
               if (partsList.isNotEmpty) {
                 _selectedParts.clear();
                 _selectedParts.addAll(partsList);
               }
             }
-            if (inst['service_stage_done'] != null && inst['service_stage_done'].toString().isNotEmpty) {
+            if (inst['service_stage_done'] != null &&
+                inst['service_stage_done'].toString().isNotEmpty) {
               final s = inst['service_stage_done'].toString();
-              if (!_serviceStageOptions.contains(s)) _serviceStageOptions.add(s);
+              if (!_serviceStageOptions.contains(s)) {
+                _serviceStageOptions.add(s);
+              }
               _serviceStageDone = s;
             }
-            if (inst['additional_notes'] != null && inst['additional_notes'].toString().isNotEmpty) {
-              _installationNotesController.text = inst['additional_notes'].toString();
+            if (inst['additional_notes'] != null &&
+                inst['additional_notes'].toString().isNotEmpty) {
+              _installationNotesController.text =
+                  inst['additional_notes'].toString();
             }
-            if (inst['payment_mode'] != null && inst['payment_mode'].toString().isNotEmpty) {
-              final pm = inst['payment_mode'].toString().toUpperCase();
-              if (pm.contains('CASH')) {
-                _paymentMode = 'Cash';
-              } else if (pm.contains('BANK')) {
-                _paymentMode = 'Bank Transfer';
-              } else {
-                _paymentMode = 'UPI';
-              }
+            if (inst['payment_mode'] != null &&
+                inst['payment_mode'].toString().isNotEmpty) {
+              _paymentMode = _parsePaymentMode(inst['payment_mode']);
             }
-            if (inst['payment_collected'] != null && inst['payment_collected'].toString().isNotEmpty) {
-              _paymentAmountController.text = inst['payment_collected'].toString();
+            if (inst['payment_collected'] != null &&
+                inst['payment_collected'].toString().isNotEmpty) {
+              _paymentAmountController.text =
+                  inst['payment_collected'].toString();
             }
           }
         });
@@ -426,8 +628,11 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                           .toString(),
                 );
               }).toList();
-          if (_selectedProduct == null && _productOptions.isNotEmpty) {
-            _selectedProduct = _productOptions.first;
+          if (_productOptions.isNotEmpty) {
+            _selectedProduct = _productOptions.firstWhere(
+              (p) => p.id == _selectedProduct?.id,
+              orElse: () => _productOptions.first,
+            );
           }
         });
       }
@@ -450,8 +655,23 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
     });
   }
 
+  void _setManualMode(bool manual) {
+    setState(() {
+      _isManualProduct = manual;
+      if (manual &&
+          _manualProductController.text.trim().isEmpty &&
+          _selectedProduct != null) {
+        _manualProductController.text = _selectedProduct!.name;
+        _manualProductController.selection = TextSelection.collapsed(
+          offset: _manualProductController.text.length,
+        );
+      }
+    });
+  }
+
   @override
   void dispose() {
+    _manualProductController.dispose();
     _remarksController.dispose();
     _tdsController.dispose();
     _materialsController.dispose();
@@ -481,6 +701,19 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
 
   Future<void> _onStepNext() async {
     if (!isInstallation) {
+      if (_currentStep == 1 &&
+          _isManualProduct &&
+          _manualProductController.text.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Please enter the suggested product name or select from list',
+            ),
+            backgroundColor: Color(0xFFEF4444),
+          ),
+        );
+        return;
+      }
       if (_currentStep < 3) {
         setState(() => _currentStep++);
       } else {
@@ -543,10 +776,11 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   Future<void> _saveInstallationOtherDetails() async {
     setState(() => _isSavingStep = true);
     try {
-      final photoFiles = _installationPhotos
-          .where((p) => p.file != null)
-          .map((p) => p.file!)
-          .toList();
+      final photoFiles =
+          _installationPhotos
+              .where((p) => p.file != null)
+              .map((p) => p.file!)
+              .toList();
       final paymentAmt = _formatPaymentAmount(_paymentAmountController.text);
       final paymentMode = _normalizePaymentMode(_paymentMode);
 
@@ -624,10 +858,11 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
 
     setState(() => _isCompletingTask = true);
     try {
-      final photoFiles = _installationPhotos
-          .where((p) => p.file != null)
-          .map((p) => p.file!)
-          .toList();
+      final photoFiles =
+          _installationPhotos
+              .where((p) => p.file != null)
+              .map((p) => p.file!)
+              .toList();
       final paymentAmt = _formatPaymentAmount(_paymentAmountController.text);
       final paymentMode = _normalizePaymentMode(_paymentMode);
       final parts = _selectedParts.join(', ');
@@ -636,8 +871,14 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         taskId: effectiveTaskId,
         otp: otp,
         serviceType: _serviceType,
-        inputTds: _inputTdsController.text.trim().replaceAll(RegExp(r'[^0-9.]'), ''),
-        outputTds: _outputTdsController.text.trim().replaceAll(RegExp(r'[^0-9.]'), ''),
+        inputTds: _inputTdsController.text.trim().replaceAll(
+          RegExp(r'[^0-9.]'),
+          '',
+        ),
+        outputTds: _outputTdsController.text.trim().replaceAll(
+          RegExp(r'[^0-9.]'),
+          '',
+        ),
         partsUsed: parts,
         serviceStageDone: _serviceStageDone,
         additionalNotes: _installationNotesController.text.trim(),
@@ -650,7 +891,8 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              res['message']?.toString() ?? 'Installation completed successfully.',
+              res['message']?.toString() ??
+                  'Installation completed successfully.',
             ),
             backgroundColor: const Color(0xFF16A34A),
           ),
@@ -659,22 +901,45 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         context.read<HomeBloc>().add(const HomeRefreshRequested());
         context.read<TasksBloc>().add(const TasksRefreshRequested());
 
+        final now = DateTime.now();
+        final startTime = _taskStartedAt ?? now;
+        final actualDuration = _formatDuration(startTime, now);
+
+        dynamic earnedPoints =
+            res['points_earned'] ??
+            res['points'] ??
+            res['data']?['points_earned'] ??
+            res['data']?['points'] ??
+            (res['task'] is Map
+                ? (res['task']['points_earned'] ?? res['task']['points'])
+                : null);
+        final pointsStr =
+            earnedPoints != null
+                ? (earnedPoints.toString().startsWith('+')
+                    ? earnedPoints.toString()
+                    : '+$earnedPoints')
+                : widget.points;
+
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
-            builder: (_) => TaskCompletedPage(
-              rawTaskId: widget.rawTaskId,
-              rawTask: widget.rawTask,
-              taskId: widget.taskId,
-              customerName: effectiveCustomerName,
-              productName: widget.productName,
-              taskType: 'Installation',
-              location: widget.location,
-              date: '${widget.date}, 10:00 AM',
-              duration: '1 hr 20 mins',
-              outcome: 'Installation Successful',
-              photosCount: _installationPhotos.length,
-              points: widget.points,
-            ),
+            builder:
+                (_) => TaskCompletedPage(
+                  rawTaskId: widget.rawTaskId ?? effectiveTaskId,
+                  rawTask: _taskDetails ?? widget.rawTask,
+                  completionResponse: res,
+                  taskId: widget.taskId,
+                  customerName: effectiveCustomerName,
+                  productName: widget.productName,
+                  taskType: 'Installation',
+                  location: widget.location,
+                  date: widget.date,
+                  duration: actualDuration,
+                  startedAt: startTime.toIso8601String(),
+                  completedAt: now.toIso8601String(),
+                  outcome: 'Installation Successful',
+                  photosCount: _installationPhotos.length,
+                  points: pointsStr,
+                ),
           ),
         );
       }
@@ -710,7 +975,9 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  forInstallation ? 'Add Installed Unit Photo' : 'Add Site Photo',
+                  forInstallation
+                      ? 'Add Installed Unit Photo'
+                      : 'Add Site Photo',
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
@@ -732,7 +999,10 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                       if (picked != null) {
                         final file = File(picked.path);
                         setState(() {
-                          final photo = _SitePhoto(file: file, image: FileImage(file));
+                          final photo = _SitePhoto(
+                            file: file,
+                            image: FileImage(file),
+                          );
                           if (forInstallation) {
                             _installationPhotos.add(photo);
                           } else {
@@ -768,7 +1038,10 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                       if (picked != null) {
                         final file = File(picked.path);
                         setState(() {
-                          final photo = _SitePhoto(file: file, image: FileImage(file));
+                          final photo = _SitePhoto(
+                            file: file,
+                            image: FileImage(file),
+                          );
                           if (forInstallation) {
                             _installationPhotos.add(photo);
                           } else {
@@ -798,6 +1071,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   Future<void> _startTask() async {
     final currentStatus = widget.status.toLowerCase();
     if (currentStatus == 'in_progress' || currentStatus == 'in progress') {
+      _taskStartedAt ??= DateTime.now();
       _onStepNext();
       return;
     }
@@ -805,6 +1079,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
     setState(() => _isStartingTask = true);
     try {
       final res = await taskRepository.startTask(effectiveTaskId);
+      _taskStartedAt = DateTime.now();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -819,6 +1094,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         _onStepNext();
       }
     } catch (e) {
+      _taskStartedAt ??= DateTime.now();
       if (mounted) {
         final err = e.toString().replaceAll('Exception: ', '');
         ScaffoldMessenger.of(context).showSnackBar(
@@ -852,6 +1128,18 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
       return;
     }
 
+    if (_isManualProduct && _manualProductController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Please enter the suggested product name or select from list',
+          ),
+          backgroundColor: Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
+
     setState(() => _isCompletingTask = true);
 
     try {
@@ -876,25 +1164,30 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
 
       final outcome = _apiOutcomeValue;
 
+      final dynamic suggestedProductVal =
+          _isManualProduct
+              ? _manualProductController.text.trim()
+              : (_selectedProduct?.id ?? 1);
+
       final res = await taskRepository.completeSiteVisit(
         taskId: effectiveTaskId,
         otp: otp,
         contractType: contractType,
-        suggestedProduct: _selectedProduct?.id ?? 1,
+        suggestedProduct: suggestedProductVal,
         specialMaterialsTools:
             _materialsController.text.trim().isNotEmpty
                 ? _materialsController.text.trim()
-                : 'Standard Drill, Ladder',
+                : '',
         thirdPartyScope:
             _thirdPartyController.text.trim().isNotEmpty
                 ? _thirdPartyController.text.trim()
-                : 'Electrical socket by customer',
+                : '',
         siteChecklist: siteChecklist,
         siteVisitOutcome: outcome,
         additionalNotes:
             _remarksController.text.trim().isNotEmpty
                 ? _remarksController.text.trim()
-                : 'Installation scheduled next week',
+                : '',
         photos: photoFiles,
       );
 
@@ -919,20 +1212,44 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
           outcomeText = 'Not in Our Scope';
         }
 
+        final now = DateTime.now();
+        final startTime = _taskStartedAt ?? now;
+        final actualDuration = _formatDuration(startTime, now);
+
+        dynamic earnedPoints =
+            res['points_earned'] ??
+            res['points'] ??
+            res['data']?['points_earned'] ??
+            res['data']?['points'] ??
+            (res['task'] is Map
+                ? (res['task']['points_earned'] ?? res['task']['points'])
+                : null);
+        final pointsStr =
+            earnedPoints != null
+                ? (earnedPoints.toString().startsWith('+')
+                    ? earnedPoints.toString()
+                    : '+$earnedPoints')
+                : widget.points;
+
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
             builder:
                 (_) => TaskCompletedPage(
+                  rawTaskId: widget.rawTaskId ?? effectiveTaskId,
+                  rawTask: _taskDetails ?? widget.rawTask,
+                  completionResponse: res,
                   taskId: widget.taskId,
-                  customerName: widget.customerName,
+                  customerName: effectiveCustomerName,
                   productName: widget.productName,
                   taskType: widget.taskType,
                   location: widget.location,
-                  date: '${widget.date}, 10:00 AM',
-                  duration: '1 hr 20 mins',
+                  date: widget.date,
+                  duration: actualDuration,
+                  startedAt: startTime.toIso8601String(),
+                  completedAt: now.toIso8601String(),
                   outcome: outcomeText,
                   photosCount: _photos.length,
-                  points: widget.points,
+                  points: pointsStr,
                 ),
           ),
         );
@@ -1015,13 +1332,13 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         children: [
           Row(
             children: [
-              Icon(icon, size: 22, color: _ink),
-              const SizedBox(width: 12),
+              Icon(icon, size: 15, color: _ink),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   title,
                   style: const TextStyle(
-                    fontSize: 16,
+                    fontSize: 13,
                     fontWeight: FontWeight.bold,
                     color: _ink,
                   ),
@@ -1044,13 +1361,13 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         Text(
           title,
           style: const TextStyle(
-            fontSize: 22,
+            fontSize: 18,
             fontWeight: FontWeight.bold,
             color: _blue,
           ),
         ),
         const SizedBox(height: 4),
-        Text(subtitle, style: const TextStyle(fontSize: 14, color: _muted)),
+        Text(subtitle, style: const TextStyle(fontSize: 12, color: _muted)),
         const SizedBox(height: 16),
       ],
     );
@@ -1126,11 +1443,11 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
     );
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(fontSize: 15, color: _faint),
+      hintStyle: const TextStyle(fontSize: 12, color: _faint),
       filled: true,
       fillColor: Colors.white,
       counterText: '',
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       border: border(_line),
       enabledBorder: border(_line),
       focusedBorder: border(_blue),
@@ -1207,10 +1524,13 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
             ),
             onSelected: (val) {
               if (val == 'home') _navigateToHome();
+              if (val == 'map' && effectiveLocationLink != null) {
+                _openLocationLink(effectiveLocationLink!);
+              }
             },
             itemBuilder:
-                (context) => const [
-                  PopupMenuItem(
+                (context) => [
+                  const PopupMenuItem(
                     value: 'details',
                     child: Row(
                       children: [
@@ -1220,7 +1540,22 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                       ],
                     ),
                   ),
-                  PopupMenuItem(
+                  if (effectiveLocationLink != null)
+                    const PopupMenuItem(
+                      value: 'map',
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.directions_outlined,
+                            size: 18,
+                            color: _muted,
+                          ),
+                          SizedBox(width: 8),
+                          Text('Open in Maps'),
+                        ],
+                      ),
+                    ),
+                  const PopupMenuItem(
                     value: 'home',
                     child: Row(
                       children: [
@@ -1242,9 +1577,15 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   // STEPPER
   // ==========================================
   Widget _buildStepper() {
-    final titles = isInstallation
-        ? const ['Site Details', 'Service Info', 'Other Details', 'Customer OTP']
-        : const ['Site Details', 'Site Visit', 'Report', 'Customer OTP'];
+    final titles =
+        isInstallation
+            ? const [
+              'Site Details',
+              'Service Info',
+              'Other Details',
+              'Customer OTP',
+            ]
+            : const ['Site Details', 'Site Visit', 'Report', 'Customer OTP'];
     final children = <Widget>[];
 
     for (var i = 0; i < titles.length; i++) {
@@ -1370,7 +1711,18 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
             children: [
               _infoRow('Customer Name', effectiveCustomerName),
               _infoRow('Mobile Number', effectiveCustomerPhone),
-              _infoRow('Phone No.', widget.customerLandline, isLast: true),
+              _infoRow(
+                'Phone No.',
+                widget.customerLandline,
+                isLast: customerLocationLink == null,
+              ),
+              if (customerLocationLink != null)
+                _infoLinkRow(
+                  'Location Link',
+                  customerLocationLink!,
+                  onTap: () => _openLocationLink(customerLocationLink!),
+                  isLast: true,
+                ),
             ],
           ),
         ),
@@ -1403,10 +1755,20 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
           title: 'Installation Site Details',
           child: Column(
             children: [
-              _infoRow('Address', widget.address, multiline: true),
-              _infoRow('Area', widget.location.split(',').first.trim()),
-              _infoRow('Contact Person', effectiveCustomerName),
-              _infoRow('Contact Number', effectiveCustomerPhone),
+              _infoRow('Address', effectiveAddress, multiline: true),
+              _infoRow('Area', effectiveArea),
+              _infoRow('Contact Person', effectiveSiteContactPerson),
+              _infoRow('Contact Number', effectiveSiteContactNumber),
+              if (effectiveLocationLink != null) ...[
+                _infoLinkRow(
+                  'Location Link',
+                  effectiveLocationLink!,
+                  onTap: () => _openLocationLink(effectiveLocationLink!),
+                ),
+                const SizedBox(height: 6),
+                _buildLocationCard(effectiveLocationLink!),
+                const SizedBox(height: 12),
+              ],
               _infoRow(
                 'Remarks',
                 _remarksController.text,
@@ -1422,6 +1784,21 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   }
 
   Widget _buildTaskSummaryCard() {
+    final isCompleted =
+        widget.status.toLowerCase().contains('complete') ||
+        (_taskDetails?['status']?.toString().toLowerCase().contains(
+              'complete',
+            ) ??
+            false) ||
+        (_taskDetails?['status_display']?.toString().toLowerCase().contains(
+              'complete',
+            ) ??
+            false) ||
+        (widget.rawTask?['status']?.toString().toLowerCase().contains(
+              'complete',
+            ) ??
+            false);
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -1438,8 +1815,8 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 6,
+                        horizontal: 15,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFE0F2FE),
@@ -1451,7 +1828,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: _blue,
-                          fontSize: 13,
+                          fontSize: 10,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -1460,7 +1837,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                     Text(
                       effectiveCustomerName,
                       style: const TextStyle(
-                        fontSize: 18,
+                        fontSize: 14,
                         fontWeight: FontWeight.bold,
                         color: _ink,
                       ),
@@ -1468,13 +1845,13 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                     const SizedBox(height: 2),
                     Text(
                       widget.taskId,
-                      style: const TextStyle(fontSize: 14, color: _muted),
+                      style: const TextStyle(fontSize: 12, color: _muted),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       widget.productName,
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: 12,
                         color: _slate,
                         fontWeight: FontWeight.w500,
                       ),
@@ -1482,13 +1859,15 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              _ScallopBadge(
-                label:
-                    widget.points.startsWith('+')
-                        ? widget.points
-                        : '+${widget.points}',
-              ),
+              if (isCompleted) ...[
+                const SizedBox(width: 8),
+                _ScallopBadge(
+                  label:
+                      widget.points.startsWith('+')
+                          ? widget.points
+                          : '+${widget.points}',
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 14),
@@ -1496,26 +1875,58 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
           const SizedBox(height: 12),
           Row(
             children: [
-              const Icon(Icons.location_on_outlined, size: 16, color: _faint),
+              const Icon(Icons.location_on_outlined, size: 14, color: _faint),
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
-                  widget.location,
+                  effectiveArea.isNotEmpty ? effectiveArea : widget.location,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: _muted),
+                  style: const TextStyle(fontSize: 11, color: _muted),
                 ),
               ),
+              if (effectiveLocationLink != null) ...[
+                const SizedBox(width: 6),
+                GestureDetector(
+                  onTap: () => _openLocationLink(effectiveLocationLink!),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.directions, size: 12, color: _blue),
+                        SizedBox(width: 3),
+                        Text(
+                          'Map',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: _blue,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(width: 8),
               const Icon(
                 Icons.calendar_today_outlined,
-                size: 15,
+                size: 14,
                 color: _faint,
               ),
               const SizedBox(width: 4),
               Text(
                 widget.date,
-                style: const TextStyle(fontSize: 12, color: _muted),
+                style: const TextStyle(fontSize: 11, color: _muted),
               ),
               const SizedBox(width: 8),
               _buildStatusBadge(widget.status),
@@ -1541,15 +1952,15 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 7,
-            height: 7,
+            width: 6,
+            height: 6,
             decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
           ),
           const SizedBox(width: 6),
           Text(
             status,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 10,
               fontWeight: FontWeight.w600,
               color: fg,
             ),
@@ -1571,19 +1982,183 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         crossAxisAlignment:
             multiline ? CrossAxisAlignment.start : CrossAxisAlignment.center,
         children: [
-          Text(label, style: const TextStyle(fontSize: 14, color: _muted)),
+          Text(label, style: const TextStyle(fontSize: 12, color: _muted)),
           const SizedBox(width: 16),
           Expanded(
             child: Text(
               value,
               textAlign: TextAlign.right,
               style: const TextStyle(
-                fontSize: 14,
+                fontSize: 12,
                 color: _ink,
                 fontWeight: FontWeight.w500,
                 height: 1.35,
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoLinkRow(
+    String label,
+    String url, {
+    required VoidCallback onTap,
+    bool isLast = false,
+  }) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 12, color: _muted)),
+          const SizedBox(width: 16),
+          Expanded(
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(4),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Icon(Icons.open_in_new, size: 13, color: _blue),
+                  SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      'Open in Maps',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: _blue,
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.underline,
+                        decorationColor: _blue,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLocationCard(String url) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0F7FF),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFBFDBFE)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: _blue.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.location_on_rounded,
+                  color: _blue,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Google Maps Location',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      url,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: _muted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: url));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Location link copied to clipboard'),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 15, color: _slate),
+                  label: const Text(
+                    'Copy Link',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _slate,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: _line),
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () => _openLocationLink(url),
+                  icon: const Icon(
+                    Icons.directions,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                  label: const Text(
+                    'Navigate',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _blue,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1675,37 +2250,262 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         _sectionCard(
           icon: Icons.inventory_2_outlined,
           title: 'Suggested Product',
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: _line),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<_ProductItem>(
-                isExpanded: true,
-                value: _selectedProduct,
-                borderRadius: BorderRadius.circular(12),
-                icon: const Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  color: _slate,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Segmented / Tab selector
+              Container(
+                decoration: BoxDecoration(
+                  color: _chipBg,
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                hint: const Text(
-                  'Select Product',
-                  style: TextStyle(fontSize: 15, color: _muted),
+                padding: const EdgeInsets.all(4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _setManualMode(false),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          decoration: BoxDecoration(
+                            color:
+                                !_isManualProduct
+                                    ? Colors.white
+                                    : Colors.transparent,
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow:
+                                !_isManualProduct
+                                    ? [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.06,
+                                        ),
+                                        blurRadius: 4,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ]
+                                    : null,
+                          ),
+                          alignment: Alignment.center,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.format_list_bulleted_rounded,
+                                size: 16,
+                                color: !_isManualProduct ? _blue : _muted,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Select from List',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight:
+                                      !_isManualProduct
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                  color: !_isManualProduct ? _ink : _muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _setManualMode(true),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          decoration: BoxDecoration(
+                            color:
+                                _isManualProduct
+                                    ? Colors.white
+                                    : Colors.transparent,
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow:
+                                _isManualProduct
+                                    ? [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.06,
+                                        ),
+                                        blurRadius: 4,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ]
+                                    : null,
+                          ),
+                          alignment: Alignment.center,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.edit_note_rounded,
+                                size: 18,
+                                color: _isManualProduct ? _blue : _muted,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Enter Manually',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight:
+                                      _isManualProduct
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                  color: _isManualProduct ? _ink : _muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                style: const TextStyle(fontSize: 15, color: _ink),
-                items:
-                    _productOptions
-                        .map(
+              ),
+              const SizedBox(height: 12),
+              if (!_isManualProduct) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(color: _line),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<_ProductItem>(
+                      isExpanded: true,
+                      value:
+                          _productOptions.contains(_selectedProduct)
+                              ? _selectedProduct
+                              : (_productOptions.isNotEmpty
+                                  ? _productOptions.first
+                                  : null),
+                      borderRadius: BorderRadius.circular(16),
+                      icon: const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: _slate,
+                      ),
+                      hint: const Text(
+                        'Select Product',
+                        style: TextStyle(fontSize: 15, color: _muted),
+                      ),
+                      style: const TextStyle(fontSize: 15, color: _ink),
+                      items: [
+                        ..._productOptions.map(
                           (p) =>
                               DropdownMenuItem(value: p, child: Text(p.name)),
-                        )
-                        .toList(),
-                onChanged: (v) => setState(() => _selectedProduct = v),
-              ),
-            ),
+                        ),
+                        const DropdownMenuItem(
+                          value: _ProductItem(
+                            id: -1,
+                            name: '+ Enter Manually...',
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.edit_outlined, size: 16, color: _blue),
+                              SizedBox(width: 8),
+                              Text(
+                                '+ Enter Manually...',
+                                style: TextStyle(
+                                  color: _blue,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          if (v.id == -1) {
+                            _setManualMode(true);
+                          } else {
+                            setState(() => _selectedProduct = v);
+                          }
+                        }
+                      },
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, left: 4),
+                  child: GestureDetector(
+                    onTap: () => _setManualMode(true),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.add_circle_outline, size: 14, color: _blue),
+                        SizedBox(width: 5),
+                        Text(
+                          'Can’t find the product? Enter manually',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _blue,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ] else ...[
+                TextField(
+                  controller: _manualProductController,
+                  style: const TextStyle(fontSize: 15, color: _ink),
+                  decoration: _inputDecoration(
+                    'Enter suggested product name',
+                  ).copyWith(
+                    prefixIcon: const Icon(
+                      Icons.inventory_2_outlined,
+                      size: 20,
+                      color: _muted,
+                    ),
+                    suffixIcon:
+                        _manualProductController.text.isNotEmpty
+                            ? IconButton(
+                              icon: const Icon(
+                                Icons.clear,
+                                size: 18,
+                                color: _faint,
+                              ),
+                              onPressed: () {
+                                setState(() {
+                                  _manualProductController.clear();
+                                });
+                              },
+                            )
+                            : null,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, left: 4),
+                  child: GestureDetector(
+                    onTap: () => _setManualMode(false),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.arrow_back_rounded, size: 14, color: _blue),
+                        SizedBox(width: 5),
+                        Text(
+                          'Back to product list dropdown',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _blue,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
         const SizedBox(height: 14),
@@ -1900,7 +2700,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
           subtitle: 'Requirement is not within our scope.',
           iconBg: const Color(0xFFFEE2E2),
           selectedBg: const Color(0xFFFFF5F5),
-          icon: const Icon(Icons.close, color: Color(0xFFEF4444), size: 36),
+          icon: const Icon(Icons.close, color: Color(0xFFEF4444), size: 30),
         ),
         const SizedBox(height: 20),
 
@@ -1927,13 +2727,13 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   /// filled circle (e.g. Icons.access_time_filled).
   Widget _filledCircleIcon(IconData icon, Color color, {bool glyph = true}) {
     if (!glyph) {
-      return Icon(icon, color: color, size: 38);
+      return Icon(icon, color: color, size: 30);
     }
     return Container(
-      width: 38,
-      height: 38,
+      width: 35,
+      height: 35,
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      child: Icon(icon, color: Colors.white, size: 24),
+      child: Icon(icon, color: Colors.white, size: 20),
     );
   }
 
@@ -1962,8 +2762,8 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         child: Row(
           children: [
             Container(
-              width: 56,
-              height: 56,
+              width: 55,
+              height: 55,
               decoration: BoxDecoration(
                 color: iconBg,
                 borderRadius: BorderRadius.circular(12),
@@ -1979,7 +2779,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                   Text(
                     title,
                     style: const TextStyle(
-                      fontSize: 16,
+                      fontSize: 14,
                       fontWeight: FontWeight.bold,
                       color: _ink,
                     ),
@@ -2029,40 +2829,10 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _stepTitle('Service Details', 'Fill the service details for completing the task'),
-
-        // Service Type
-        _sectionCard(
-          icon: Icons.person,
-          title: 'Service Type',
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: _line),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: _serviceTypeOptions.contains(_serviceType)
-                    ? _serviceType
-                    : _serviceTypeOptions.first,
-                isExpanded: true,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded, color: _slate),
-                items: _serviceTypeOptions
-                    .map((t) => DropdownMenuItem(
-                          value: t,
-                          child: Text(t, style: const TextStyle(fontSize: 15, color: _ink)),
-                        ))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => _serviceType = val);
-                },
-              ),
-            ),
-          ),
+        _stepTitle(
+          'Service Details',
+          'Fill the service details for completing the task',
         ),
-        const SizedBox(height: 14),
 
         // Water Test Details
         _sectionCard(
@@ -2073,7 +2843,10 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
               // Input TDS
               Expanded(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(14),
@@ -2088,7 +2861,11 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                           color: Color(0xFFF1F5F9),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.arrow_downward, color: _slate, size: 18),
+                        child: const Icon(
+                          Icons.arrow_downward,
+                          color: _slate,
+                          size: 18,
+                        ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -2125,7 +2902,10 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
               // Output TDS
               Expanded(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(14),
@@ -2140,7 +2920,11 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                           color: Color(0xFFF1F5F9),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.arrow_upward, color: _slate, size: 18),
+                        child: const Icon(
+                          Icons.arrow_upward,
+                          color: _slate,
+                          size: 18,
+                        ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -2185,14 +2969,17 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (_selectedParts.isNotEmpty)
+              if (_selectedParts.isNotEmpty) ...[
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
                     for (int i = 0; i < _selectedParts.length; i++)
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFE0F2FE),
                           borderRadius: BorderRadius.circular(10),
@@ -2210,15 +2997,23 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                             ),
                             const SizedBox(width: 6),
                             GestureDetector(
-                              onTap: () => setState(() => _selectedParts.removeAt(i)),
-                              child: const Icon(Icons.close, size: 14, color: Color(0xFF0284C7)),
+                              onTap:
+                                  () => setState(
+                                    () => _selectedParts.removeAt(i),
+                                  ),
+                              child: const Icon(
+                                Icons.close,
+                                size: 14,
+                                color: Color(0xFF0284C7),
+                              ),
                             ),
                           ],
                         ),
                       ),
                   ],
                 ),
-              const SizedBox(height: 12),
+                const SizedBox(height: 12),
+              ],
               Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -2232,7 +3027,10 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                     hintText: 'Select Parts Used',
                     hintStyle: const TextStyle(fontSize: 14, color: _muted),
                     border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 12,
+                    ),
                     suffixIcon: IconButton(
                       icon: const Icon(Icons.search, color: _slate, size: 20),
                       onPressed: () {
@@ -2262,44 +3060,14 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         ),
         const SizedBox(height: 14),
 
-        // Service Stage Done
-        _sectionCard(
-          icon: Icons.featured_play_list_outlined,
-          title: 'Service Stage Done',
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: _line),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: _serviceStageOptions.contains(_serviceStageDone)
-                    ? _serviceStageDone
-                    : _serviceStageOptions.first,
-                isExpanded: true,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded, color: _slate),
-                items: _serviceStageOptions
-                    .map((s) => DropdownMenuItem(
-                          value: s,
-                          child: Text(s, style: const TextStyle(fontSize: 14, color: _ink)),
-                        ))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => _serviceStageDone = val);
-                },
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-
         // Additional Notes (Remarks)
         _sectionCard(
           icon: Icons.description_outlined,
           title: 'Additional Notes (Remarks)',
-          child: _buildTextArea(_installationNotesController, 'Enter Service notes here...'),
+          child: _buildTextArea(
+            _installationNotesController,
+            'Enter Service notes here...',
+          ),
         ),
         const SizedBox(height: 16),
       ],
@@ -2348,87 +3116,97 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         ),
         const SizedBox(height: 20),
 
-        _stepTitle('Payment Collection', 'Confirm the payment details collected'),
+        _stepTitle(
+          'Payment Collection',
+          'Confirm the payment details collected',
+        ),
 
         // Payment Details
         _sectionCard(
-          icon: Icons.currency_rupee,
+          icon: Icons.payments_outlined,
           title: 'Payment Details',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Payment Mode', style: TextStyle(fontSize: 12, color: _muted)),
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: _line),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: _paymentMode,
-                              isExpanded: true,
-                              icon: const Icon(Icons.keyboard_arrow_down_rounded, color: _slate),
-                              items: const [
-                                'UPI',
-                                'Cash',
-                                'Bank Transfer',
-                                'Card',
-                                'Online Transfer',
-                                'Cheque'
-                              ]
-                                  .map((m) => DropdownMenuItem(
-                                        value: m,
-                                        child: Text(m, style: const TextStyle(fontSize: 14, color: _ink)),
-                                      ))
-                                  .toList(),
-                              onChanged: (v) {
-                                if (v != null) setState(() => _paymentMode = v);
-                              },
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Amount Collected', style: TextStyle(fontSize: 12, color: _muted)),
+                        const Text(
+                          'Amount Collected',
+                          style: TextStyle(fontSize: 12, color: _muted),
+                        ),
                         const SizedBox(height: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 6,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: _line),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: _line.withOpacity(0.8),
+                              width: 1,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: _ink.withOpacity(0.06),
+                                blurRadius: 18,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
                           ),
                           child: Row(
                             children: [
-                              const Text('₹ ', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: _ink)),
-                              Expanded(
-                                child: TextField(
-                                  controller: _paymentAmountController,
-                                  keyboardType: TextInputType.number,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _ink.withOpacity(0.05),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Text(
+                                  'AED',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.5,
                                     color: _ink,
                                   ),
-                                  decoration: const InputDecoration(
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: TextField(
+                                  textAlign: TextAlign.center,
+                                  controller: _paymentAmountController,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                    color: _ink,
+                                  ),
+                                  cursorColor: _ink,
+                                  decoration: InputDecoration(
+                                    hintText: '0.00',
+                                    hintStyle: TextStyle(
+                                      color: _ink.withOpacity(0.35),
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                     border: InputBorder.none,
                                     isDense: true,
-                                    contentPadding: EdgeInsets.symmetric(vertical: 12),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -2443,22 +3221,45 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
               const SizedBox(height: 18),
               const Text(
                 'Payment Mode Options',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _ink),
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: _ink,
+                ),
               ),
               const SizedBox(height: 10),
               Row(
                 children: [
-                  _buildPaymentOptionTile('UPI', Icons.bolt),
-                  const SizedBox(width: 10),
                   _buildPaymentOptionTile('Cash', Icons.payments_outlined),
                   const SizedBox(width: 10),
-                  _buildPaymentOptionTile('Bank Transfer', Icons.account_balance_outlined),
+                  _buildPaymentOptionTile(
+                    'Cheque',
+                    Icons.receipt_long_outlined,
+                  ),
+                  const SizedBox(width: 10),
+                  _buildPaymentOptionTile(
+                    'Wired Transfer',
+                    Icons.swap_horiz_rounded,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  _buildPaymentOptionTile('POS', Icons.point_of_sale_outlined),
+                  const SizedBox(width: 10),
+                  _buildPaymentOptionTile('Payment Link', Icons.link_rounded),
+                  const SizedBox(width: 10),
+                  _buildPaymentOptionTile('Tabby', Icons.shopping_bag_outlined),
                 ],
               ),
               const SizedBox(height: 16),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFFE8F8F0),
                   borderRadius: BorderRadius.circular(12),
@@ -2466,12 +3267,19 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                 ),
                 child: const Row(
                   children: [
-                    Icon(Icons.check_circle, color: Color(0xFF16A34A), size: 20),
+                    Icon(
+                      Icons.check_circle,
+                      color: Color(0xFF16A34A),
+                      size: 20,
+                    ),
                     SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         'Payment details will be shared in the service report.',
-                        style: TextStyle(fontSize: 13, color: Color(0xFF1E293B)),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF1E293B),
+                        ),
                       ),
                     ),
                   ],
@@ -2493,7 +3301,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         child: Stack(
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
               decoration: BoxDecoration(
                 color: isSelected ? const Color(0xFFF0F7FF) : Colors.white,
                 borderRadius: BorderRadius.circular(12),
@@ -2510,9 +3318,13 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                   const SizedBox(height: 6),
                   Text(
                     mode,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                      fontSize: 11,
+                      fontWeight:
+                          isSelected ? FontWeight.bold : FontWeight.w500,
                       color: isSelected ? _blue : _slate,
                     ),
                   ),
@@ -2549,18 +3361,19 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
           Positioned.fill(
             child: ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: photo.file != null
-                  ? Image.file(photo.file!, fit: BoxFit.cover)
-                  : photo.image != null
+              child:
+                  photo.file != null
+                      ? Image.file(photo.file!, fit: BoxFit.cover)
+                      : photo.image != null
                       ? Image(image: photo.image!, fit: BoxFit.cover)
                       : Container(
-                          color: _line,
-                          child: const Icon(
-                            Icons.image_outlined,
-                            color: _faint,
-                            size: 26,
-                          ),
+                        color: _line,
+                        child: const Icon(
+                          Icons.image_outlined,
+                          color: _faint,
+                          size: 26,
                         ),
+                      ),
             ),
           ),
           Positioned(
@@ -2623,7 +3436,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _stepTitle('Customer OTP', 'Verify the customer OTP for Verification'),
+        _stepTitle('Verify OTP', 'Verify the OTP for Verification'),
 
         // OTP card
         Container(
@@ -2647,7 +3460,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
               ),
               const SizedBox(height: 18),
               const Text(
-                'Enter Customer OTP',
+                'Enter OTP',
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
@@ -2656,14 +3469,17 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
               ),
               const SizedBox(height: 8),
               const Text(
-                "We have sent a 4-digit OTP to the customer's\nregistered mobile number.",
+                "We have sent a 4-digit OTP \n please enter it here",
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 14, color: _muted, height: 1.4),
               ),
               if (_generatedOtp != null && _generatedOtp!.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFEFF6FF),
                     borderRadius: BorderRadius.circular(10),
@@ -2675,7 +3491,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                       const Icon(Icons.key, color: Color(0xFF2563EB), size: 16),
                       const SizedBox(width: 8),
                       Text(
-                        'Customer In-App OTP: $_generatedOtp',
+                        'OTP: $_generatedOtp',
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
@@ -2703,7 +3519,9 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                   if (_secondsRemaining == 0) {
                     _startResendTimer();
                     try {
-                      final otpRes = await taskRepository.requestCustomerOtp(effectiveTaskId);
+                      final otpRes = await taskRepository.requestCustomerOtp(
+                        effectiveTaskId,
+                      );
                       final rawOtp = otpRes['otp']?.toString().trim();
                       if (rawOtp != null && rawOtp.isNotEmpty && mounted) {
                         setState(() {
@@ -2714,7 +3532,8 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              otpRes['message']?.toString() ?? 'OTP resent successfully!',
+                              otpRes['message']?.toString() ??
+                                  'OTP resent successfully!',
                             ),
                             backgroundColor: const Color(0xFF16A34A),
                             duration: const Duration(seconds: 2),
@@ -2733,26 +3552,26 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                     }
                   }
                 },
-                child: Row(
+                child: const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.sync, color: _blue, size: 20),
-                    const SizedBox(width: 6),
-                    const Text(
-                      'Resend OTP ',
-                      style: TextStyle(
-                        color: _blue,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 15,
-                      ),
-                    ),
-                    Text(
-                      '(00:${_secondsRemaining.toString().padLeft(2, '0')})',
-                      style: TextStyle(
-                        color: _secondsRemaining == 0 ? _blue : _muted,
-                        fontSize: 15,
-                      ),
-                    ),
+                    // const Icon(Icons.sync, color: _blue, size: 20),
+                    // const SizedBox(width: 6),
+                    // const Text(
+                    //   'Resend OTP ',
+                    //   style: TextStyle(
+                    //     color: _blue,
+                    //     fontWeight: FontWeight.w600,
+                    //     fontSize: 15,
+                    //   ),
+                    // ),
+                    // Text(
+                    //   '(00:${_secondsRemaining.toString().padLeft(2, '0')})',
+                    //   style: TextStyle(
+                    //     color: _secondsRemaining == 0 ? _blue : _muted,
+                    //     fontSize: 15,
+                    //   ),
+                    // ),
                   ],
                 ),
               ),
@@ -2837,11 +3656,8 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                               fontSize: 14,
                             ),
                           ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Please ask the customer to check their SMS.',
-                            style: TextStyle(color: _muted, fontSize: 12.5),
-                          ),
+
+                          // SizedBox(height: 2),
                         ],
                       ),
                     ),
@@ -2855,8 +3671,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
 
         _infoBanner(
           title: "Can't receive OTP?",
-          text:
-              "Make sure the customer's mobile number is correct. You can resend the OTP after the timer ends.",
+          text: "The OTP will be resent automatically shortly. Please wait.",
           bodyColor: _slate,
         ),
         const SizedBox(height: 16),
@@ -2963,33 +3778,36 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                       valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                     ),
                   )
-                  : Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (leading != null) ...[
-                        Icon(leading, color: fg, size: 20),
-                        const SizedBox(width: 8),
-                      ],
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: fg,
-                            fontWeight:
-                                style == _BtnStyle.outlined
-                                    ? FontWeight.w600
-                                    : FontWeight.bold,
-                            fontSize: 15,
+                  : Padding(
+                    padding: const EdgeInsets.all(8.0),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (leading != null) ...[
+                          Icon(leading, color: fg, size: 18),
+                          const SizedBox(width: 8),
+                        ],
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: fg,
+                              fontWeight:
+                                  style == _BtnStyle.outlined
+                                      ? FontWeight.w600
+                                      : FontWeight.bold,
+                              fontSize: 12,
+                            ),
                           ),
                         ),
-                      ),
-                      if (trailing != null) ...[
-                        const SizedBox(width: 8),
-                        Icon(trailing, color: fg, size: 20),
+                        if (trailing != null) ...[
+                          const SizedBox(width: 8),
+                          Icon(trailing, color: fg, size: 20),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
         ),
       ),
@@ -3036,7 +3854,10 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
             label: 'Back',
             style: _BtnStyle.tonal,
             leading: Icons.arrow_back,
-            onTap: (_isStartingTask || _isCompletingTask || _isSavingStep) ? () {} : _onStepBack,
+            onTap:
+                (_isStartingTask || _isCompletingTask || _isSavingStep)
+                    ? () {}
+                    : _onStepBack,
           ),
           const SizedBox(width: 14),
           _actionButton(
@@ -3047,9 +3868,12 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                     ? (isLoading ? null : Icons.check)
                     : Icons.arrow_forward,
             loading: isLoading,
-            onTap: isOtpStep
-                ? (isInstallation ? _completeInstallationTask : _completeTask)
-                : _onStepNext,
+            onTap:
+                isOtpStep
+                    ? (isInstallation
+                        ? _completeInstallationTask
+                        : _completeTask)
+                    : _onStepNext,
           ),
         ],
       );
@@ -3086,15 +3910,15 @@ class _ScallopBadge extends StatelessWidget {
     return CustomPaint(
       painter: _ScallopPainter(),
       child: SizedBox(
-        width: 60,
-        height: 60,
+        width: 50,
+        height: 50,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
               label,
               style: const TextStyle(
-                fontSize: 16,
+                fontSize: 12,
                 fontWeight: FontWeight.bold,
                 color: Color(0xFF7C3AED),
                 height: 1.1,

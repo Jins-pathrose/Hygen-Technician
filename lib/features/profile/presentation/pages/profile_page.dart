@@ -19,6 +19,8 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   static const Color _danger = Color(0xFFEF4444);
   static const Color _divider = Color(0xFFF1F5F9);
+  static const Color _cardBorder = Color(0xFFE9EEF5);
+  static const Color _iconBg = Color(0xFFF1F5F9);
   static const Color _muted = Color(0xFF94A3B8);
 
   @override
@@ -141,45 +143,54 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: BlocBuilder<ProfileBloc, ProfileState>(
-        builder: (context, state) {
-          if (state is ProfileLoading) {
-            return const SafeArea(child: ProfileShimmer());
-          }
+      body: SafeArea(
+        child: BlocBuilder<ProfileBloc, ProfileState>(
+          builder: (context, state) {
+            if (state is ProfileLoading) {
+              return const ProfileShimmer();
+            }
 
-          if (state is ProfileError) {
-            return _buildError(state.message);
-          }
+            if (state is ProfileError) {
+              return _buildError(state.message);
+            }
 
-          final profileData =
-              (state is ProfileLoaded)
-                  ? state.profileData
-                  : <String, dynamic>{};
+            final Map<String, dynamic> profileData =
+                (state is ProfileLoaded)
+                    ? state.profileData
+                    : <String, dynamic>{};
 
-          return RefreshIndicator(
-            onRefresh: () async {
-              context.read<ProfileBloc>().add(const ProfileRefreshRequested());
-            },
-            color: AppColors.primary,
-            edgeOffset: MediaQuery.of(context).padding.top + 8,
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              child: Column(
-                children: [
-                  _buildProfileHeader(context, profileData),
-                  // The stats card is shifted up by 32 to overlap the header,
-                  // so no extra spacing is needed beneath it.
-                  _buildStatisticsCard(),
-                  const SizedBox(height: 4),
-                  _buildSettingsSection(profileData),
-                  const SizedBox(height: 28),
-                  _buildLogoutButton(),
-                  const SizedBox(height: 40),
-                ],
-              ),
-            ),
-          );
-        },
+            return Column(
+              children: [
+                _buildTopBar(),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () async {
+                      context.read<ProfileBloc>().add(
+                        const ProfileRefreshRequested(),
+                      );
+                    },
+                    color: AppColors.primary,
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                      child: Column(
+                        children: [
+                          _buildProfileCard(profileData),
+                          const SizedBox(height: 16),
+                          _buildPersonalInfoCard(profileData),
+                          const SizedBox(height: 16),
+                          _buildSupportCard(),
+                          const SizedBox(height: 24),
+                          _buildLogoutButton(),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -248,177 +259,174 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  // ───────────────────────── Header ─────────────────────────
+  // ───────────────────────── Top bar ─────────────────────────
 
-  Widget _buildProfileHeader(
-    BuildContext context,
-    Map<String, dynamic> profileData,
-  ) {
+  Widget _buildTopBar() {
+    final bool canPop = Navigator.of(context).canPop();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Row(
+        children: [
+          if (canPop)
+            InkWell(
+              onTap: () => Navigator.of(context).maybePop(),
+              borderRadius: BorderRadius.circular(20),
+              child: const Padding(
+                padding: EdgeInsets.all(8),
+                child: Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  size: 20,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            )
+          else
+            const SizedBox(width: 8),
+          const SizedBox(width: 8),
+          const Text(
+            'Profile',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────── Profile card ─────────────────────────
+
+  Widget _buildProfileCard(Map<String, dynamic> profileData) {
     final String name =
         (profileData['full_name'] ?? profileData['name'] ?? 'Technician')
             .toString();
     final String jobRole = (profileData['job_role'] ?? 'Technician').toString();
     final String employeeId = (profileData['employee_id'] ?? 'N/A').toString();
+    final String? imageUrl =
+        (profileData['profile_image'] ?? profileData['photo'])?.toString();
+    // Adjust this key to whatever your API returns for availability.
+    final bool available = profileData['is_available'] != false;
 
     return Container(
       width: double.infinity,
-      decoration: const BoxDecoration(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(36),
-          bottomRight: Radius.circular(36),
-        ),
-      ),
-      child: ClipRRect(
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(36),
-          bottomRight: Radius.circular(36),
-        ),
-        child: CustomPaint(
-          painter: _RipplePainter(),
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 64),
-              child: Column(
-                children: [
-                  const Text(
-                    'My Profile',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.3,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  _buildAvatar(),
-                  const SizedBox(height: 18),
-                  Text(
-                    name,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.2,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _buildHeaderChip(Icons.handyman_rounded, jobRole),
-                      _buildHeaderChip(Icons.badge_outlined, 'ID $employeeId'),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Icon-based avatar: soft halo, white disc, brand-coloured icon and a
-  /// small verified badge.
-  Widget _buildAvatar() {
-    return SizedBox(
-      height: 108,
-      width: 108,
-      child: Stack(
-        clipBehavior: Clip.none,
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+      decoration: _cardDecoration(radius: 28),
+      child: Column(
         children: [
-          Container(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white.withValues(alpha: 0.18),
+          _buildAvatar(imageUrl),
+          const SizedBox(height: 16),
+          Text(
+            name,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.18),
-                    blurRadius: 24,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Center(
-                child: Container(
-                  height: 68,
-                  width: 68,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppColors.primary.withValues(alpha: 0.1),
-                  ),
-                  child: const Icon(
-                    Icons.engineering_rounded,
-                    size: 38,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ),
+          const SizedBox(height: 6),
+          Text(
+            '$jobRole | HYGEN',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+              letterSpacing: 0.3,
             ),
           ),
-          Positioned(
-            right: 4,
-            bottom: 4,
-            child: Container(
-              padding: const EdgeInsets.all(2.5),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              _buildPill(
+                label: 'ID: $employeeId',
+                color: AppColors.primary,
+                background: AppColors.primary.withValues(alpha: 0.1),
               ),
-              child: Container(
-                height: 24,
-                width: 24,
-                decoration: const BoxDecoration(
-                  color: AppColors.success,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.check_rounded,
-                  size: 16,
-                  color: Colors.white,
-                ),
+              _buildPill(
+                label: available ? 'Available' : 'Unavailable',
+                color: available ? AppColors.success : _danger,
+                background:
+                    available
+                        ? AppColors.successBackground
+                        : _danger.withValues(alpha: 0.1),
+                showDot: true,
               ),
-            ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildHeaderChip(IconData icon, String label) {
+  Widget _buildAvatar(String? imageUrl) {
+    final bool hasImage = imageUrl != null && imageUrl.isNotEmpty;
+
+    final Widget fallback = Container(
+      color: AppColors.primary.withValues(alpha: 0.1),
+      child: const Icon(
+        Icons.engineering_rounded,
+        size: 44,
+        color: AppColors.primary,
+      ),
+    );
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      height: 84,
+      width: 84,
+      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.16),
+        shape: BoxShape.circle,
+        border: Border.all(color: AppColors.primary, width: 2.5),
+      ),
+      child: ClipOval(
+        child:
+            hasImage
+                ? Image.network(
+                  imageUrl,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => fallback,
+                )
+                : fallback,
+      ),
+    );
+  }
+
+  Widget _buildPill({
+    required String label,
+    required Color color,
+    required Color background,
+    bool showDot = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+      decoration: BoxDecoration(
+        color: background,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 15, color: Colors.white),
-          const SizedBox(width: 6),
+          if (showDot) ...[
+            Container(
+              height: 8,
+              width: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 8),
+          ],
           Text(
             label,
-            style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: Colors.white,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: color,
             ),
           ),
         ],
@@ -426,316 +434,227 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  // ───────────────────────── Statistics ─────────────────────────
+  // ───────────────────────── Personal information ─────────────────────────
 
-  Widget _buildStatisticsCard() {
-    // NOTE: values are still static, as in the original screen.
-    // Replace with profileData values once the API provides them.
-    return Transform.translate(
-      offset: const Offset(0, -32),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 20),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF0F172A).withValues(alpha: 0.08),
-                blurRadius: 24,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: IntrinsicHeight(
-            child: Row(
-              children: [
-                Expanded(
-                  child: _buildStatItem(
-                    icon: Icons.task_alt_rounded,
-                    title: 'Jobs completed',
-                    value: '124',
-                    color: AppColors.success,
-                    bgColor: AppColors.successBackground,
-                  ),
-                ),
-                const VerticalDivider(width: 1, thickness: 1, color: _divider),
-                Expanded(
-                  child: _buildStatItem(
-                    icon: Icons.star_rounded,
-                    title: 'Customer rating',
-                    value: '4.8',
-                    color: const Color(0xFFF59E0B),
-                    bgColor: const Color(0xFFFEF3C7),
-                  ),
-                ),
-              ],
-            ),
-          ),
+  Widget _buildPersonalInfoCard(Map<String, dynamic> profileData) {
+    String v(String key) {
+      final dynamic value = profileData[key];
+      if (value == null || value.toString().trim().isEmpty) return '-';
+      return value.toString();
+    }
+
+    return _buildSectionCard(
+      title: 'Personal Information',
+      children: [
+        _buildInfoRow(Icons.mail_outline_rounded, 'Email', v('email')),
+        _buildInfoRow(Icons.phone_outlined, 'Phone', v('phone')),
+        _buildInfoRow(Icons.alternate_email_rounded, 'Username', v('username')),
+        _buildInfoRow(Icons.badge_outlined, 'Emirates ID', v('emirates_id')),
+        _buildInfoRow(
+          Icons.event_outlined,
+          'Emirates ID Expiry',
+          v('emirates_id_expiry'),
         ),
-      ),
+        _buildInfoRow(Icons.flag_outlined, 'Nationality', v('nationality')),
+      ],
     );
   }
 
-  Widget _buildStatItem({
-    required IconData icon,
+  Widget _buildSupportCard() {
+    return _buildSectionCard(
+      title: 'Support',
+      children: [
+        _buildActionRow(
+          icon: Icons.help_outline_rounded,
+          title: 'Help & support',
+          subtitle: 'FAQ and contact information',
+          onTap: () {},
+        ),
+        _buildActionRow(
+          icon: Icons.system_update_rounded,
+          title: 'App update',
+          subtitle: 'Check Google Play Store for updates',
+          onTap: () {
+            context.read<AppUpdateBloc>().add(
+              const AppUpdateCheckRequested(forceCheck: true, isManual: true),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSectionCard({
     required String title,
-    required String value,
-    required Color color,
-    required Color bgColor,
+    required List<Widget> children,
   }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    height: 1.1,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ───────────────────────── Settings ─────────────────────────
-
-  Widget _buildSettingsSection(Map<String, dynamic> profileData) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(left: 4),
-            child: Text(
-              'Account',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          _buildGroup([
-            _buildListTile(
-              icon: Icons.person_outline_rounded,
-              title: 'Personal information',
-              subtitle:
-                  (profileData['email'] ?? 'Update your personal details')
-                      .toString(),
-            ),
-            _buildListTile(
-              icon: Icons.phone_outlined,
-              title: 'Contact',
-              subtitle:
-                  (profileData['phone'] ?? 'Update your phone number')
-                      .toString(),
-            ),
-            _buildListTile(
-              icon: Icons.location_on_outlined,
-              title: 'Service area',
-              subtitle: (profileData['service_area'] ?? 'Dubai').toString(),
-            ),
-          ]),
-          const SizedBox(height: 24),
-          const Padding(
-            padding: EdgeInsets.only(left: 4),
-            child: Text(
-              'Support',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          _buildGroup([
-            _buildListTile(
-              icon: Icons.help_outline_rounded,
-              title: 'Help & support',
-              subtitle: 'FAQ and contact information',
-            ),
-            _buildListTile(
-              icon: Icons.system_update_rounded,
-              title: 'App update',
-              subtitle: 'Check Google Play Store for updates',
-              onTap: () {
-                context.read<AppUpdateBloc>().add(
-                      const AppUpdateCheckRequested(
-                        forceCheck: true,
-                        isManual: true,
-                      ),
-                    );
-              },
-            ),
-          ]),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGroup(List<Widget> tiles) {
-    final List<Widget> children = [];
-    for (int i = 0; i < tiles.length; i++) {
-      children.add(tiles[i]);
-      if (i != tiles.length - 1) {
-        children.add(
-          const Divider(
-            height: 1,
-            thickness: 1,
-            indent: 76,
-            endIndent: 20,
-            color: _divider,
-          ),
+    final List<Widget> rows = [];
+    for (int i = 0; i < children.length; i++) {
+      rows.add(children[i]);
+      if (i != children.length - 1) {
+        rows.add(
+          const Divider(height: 1, thickness: 1, indent: 80, color: _divider),
         );
       }
     }
 
     return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
+      width: double.infinity,
+      decoration: _cardDecoration(radius: 28),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Material(color: Colors.white, child: Column(children: children)),
+        borderRadius: BorderRadius.circular(28),
+        child: Material(
+          color: Colors.white,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              const Divider(height: 1, thickness: 1, color: _divider),
+              ...rows,
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildListTile({
+  Widget _buildIconBox(IconData icon) {
+    return Container(
+      height: 40,
+      width: 40,
+      decoration: BoxDecoration(
+        color: _iconBg,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Icon(icon, color: AppColors.primary, size: 18),
+    );
+  }
+
+  Widget _buildInfoRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      child: Row(
+        children: [
+          _buildIconBox(icon),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionRow({
     required IconData icon,
     required String title,
     required String subtitle,
-    VoidCallback? onTap,
+    required VoidCallback onTap,
   }) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-      leading: Container(
-        height: 44,
-        width: 44,
-        decoration: BoxDecoration(
-          color: AppColors.primary.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(14),
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        child: Row(
+          children: [
+            _buildIconBox(icon),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: _muted),
+          ],
         ),
-        child: Icon(icon, color: AppColors.primary, size: 22),
       ),
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontWeight: FontWeight.w600,
-          color: AppColors.textPrimary,
-          fontSize: 15,
-        ),
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 2),
-        child: Text(
-          subtitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
-        ),
-      ),
-      trailing: const Icon(Icons.chevron_right_rounded, color: _muted),
-      onTap: onTap ?? () {},
+    );
+  }
+
+  BoxDecoration _cardDecoration({required double radius}) {
+    return BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: _cardBorder),
     );
   }
 
   // ───────────────────────── Logout ─────────────────────────
 
   Widget _buildLogoutButton() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: SizedBox(
-        width: double.infinity,
-        child: TextButton.icon(
-          onPressed: _showLogoutConfirmation,
-          icon: const Icon(Icons.logout_rounded, color: _danger, size: 20),
-          label: const Text(
-            'Log out',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: _danger,
-            ),
+    return SizedBox(
+      width: double.infinity,
+      child: TextButton.icon(
+        onPressed: _showLogoutConfirmation,
+        icon: const Icon(Icons.logout_rounded, color: _danger, size: 20),
+        label: const Text(
+          'Log out',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: _danger,
           ),
-          style: TextButton.styleFrom(
-            backgroundColor: _danger.withValues(alpha: 0.08),
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
+        ),
+        style: TextButton.styleFrom(
+          backgroundColor: _danger.withValues(alpha: 0.08),
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
           ),
         ),
       ),
     );
   }
-}
-
-/// Subtle concentric "water ripple" rings drawn behind the header content.
-class _RipplePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint ring =
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5
-          ..color = Colors.white.withValues(alpha: 0.07);
-
-    final Offset topRight = Offset(size.width * 0.92, size.height * 0.12);
-    for (int i = 1; i <= 5; i++) {
-      canvas.drawCircle(topRight, 36.0 * i, ring);
-    }
-
-    final Offset bottomLeft = Offset(size.width * 0.04, size.height * 0.78);
-    for (int i = 1; i <= 3; i++) {
-      canvas.drawCircle(bottomLeft, 32.0 * i, ring);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -56,6 +56,24 @@ class TaskRepository {
     throw Exception('Failed to load tasks: ${response.statusCode}');
   }
 
+  Future<Map<String, dynamic>> getPointsSummary() async {
+    try {
+      final response = await apiClient.getPointsSummary();
+      if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
+        return response.data as Map<String, dynamic>;
+      }
+      throw Exception('Failed to load points summary: ${response.statusCode}');
+    } on DioException catch (e) {
+      final msg = _extractErrorMessage(
+        e.response?.data,
+        e.message ?? 'Failed to load points summary',
+      );
+      throw Exception(msg);
+    } catch (e) {
+      throw Exception('Failed to load points summary: $e');
+    }
+  }
+
   Future<Map<String, dynamic>> startTask(dynamic taskId) async {
     try {
       final response = await apiClient.startTask(taskId);

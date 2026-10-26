@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -10,7 +11,7 @@ import 'package:hygen_technician/features/profile/presentation/bloc/profile_bloc
 import 'package:hygen_technician/features/profile/presentation/bloc/profile_event.dart';
 import 'package:hygen_technician/features/profile/presentation/bloc/profile_state.dart';
 import 'package:hygen_technician/features/tasks/presentation/pages/task_checklist_page.dart';
-import 'package:hygen_technician/features/tasks/presentation/pages/task_completed_page.dart';
+import 'package:hygen_technician/features/tasks/presentation/pages/task_detail_page.dart';
 import 'package:hygen_technician/features/home/presentation/pages/main_screen.dart';
 
 class HomePage extends StatefulWidget {
@@ -506,12 +507,6 @@ class _HomePageState extends State<HomePage> {
                     color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(width: 12),
-                const CircleAvatar(
-                  radius: 20,
-                  backgroundColor: AppColors.primary,
-                  child: Icon(Icons.person, color: Colors.white),
-                ),
               ],
             ),
           ],
@@ -520,118 +515,176 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  String _formatPoints(dynamic val) {
+    if (val == null) return '0';
+    final numVal = double.tryParse(val.toString());
+    if (numVal == null) return val.toString();
+    if (numVal == numVal.toInt()) {
+      final intVal = numVal.toInt();
+      final s = intVal.abs().toString();
+      final reg = RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))');
+      final formatted = s.replaceAllMapped(reg, (Match m) => '${m[1]},');
+      return intVal < 0 ? '-$formatted' : formatted;
+    }
+    return numVal.toStringAsFixed(1);
+  }
+
   Widget _buildPerformanceCard(TextTheme textTheme) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.blue.shade50,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.blue.shade100),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.star, color: Colors.white),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Your Performance',
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    Text(
-                      '1,240 pts',
-                      style: textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  const Icon(
-                    Icons.bar_chart,
-                    color: AppColors.primary,
-                    size: 32,
-                  ),
-                  Text('Keep up the work!', style: textTheme.bodySmall),
-                ],
-              ),
-            ],
+    return BlocBuilder<HomeBloc, HomeState>(
+      builder: (context, state) {
+        if (state is HomeLoading) {
+          return const PerformanceCardShimmer();
+        }
+
+        final pointsSummary =
+            (state is HomeLoaded) ? state.pointsSummary : <String, dynamic>{};
+
+        final dynamic rawTotal =
+            pointsSummary['total_points'] ??
+            pointsSummary['monthly_net_points'] ??
+            pointsSummary['current_monthly_earned_points'] ??
+            0;
+        final String totalPts = '${_formatPoints(rawTotal)} pts';
+
+        final dynamic rawEarned =
+            pointsSummary['current_monthly_earned_points'] ??
+            pointsSummary['monthly_points_breakdown']?['base_points'] ??
+            pointsSummary['total_points'] ??
+            0;
+        final String earnedPts = '+${_formatPoints(rawEarned)}';
+
+        final dynamic rawNegative =
+            pointsSummary['monthly_negative_points'] ??
+            pointsSummary['negative_points'] ??
+            pointsSummary['total_negative_points'] ??
+            pointsSummary['monthly_points_breakdown']?['penalty_points'] ??
+            0;
+        final double negDouble =
+            (double.tryParse(rawNegative.toString()) ?? 0.0).abs();
+        final String negativePts = '-${_formatPoints(negDouble)}';
+
+        final periodLabel =
+            pointsSummary['period']?['label']?.toString() ??
+            pointsSummary['period']?['month_name']?.toString();
+
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.blue.shade50,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.blue.shade100),
           ),
-          const SizedBox(height: 16),
-          // Wrap with Wrap to prevent right side overflow on small devices
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
+          child: Column(
             children: [
               Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _buildStatChip(
-                    Icons.arrow_upward,
-                    '+180',
-                    'Earned',
-                    AppColors.success,
-                    Colors.green.shade50,
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: const BoxDecoration(
+                      color: AppColors.primary,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.star, color: Colors.white),
                   ),
-                  const SizedBox(width: 10),
-                  _buildStatChip(
-                    Icons.arrow_downward,
-                    '-20',
-                    'Negative',
-                    Colors.red,
-                    Colors.red.shade50,
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Your Performance',
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        Text(
+                          totalPts,
+                          style: textTheme.headlineMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const Icon(
+                        Icons.bar_chart,
+                        color: AppColors.primary,
+                        size: 32,
+                      ),
+                      Text(
+                        periodLabel != null && periodLabel.isNotEmpty
+                            ? periodLabel
+                            : 'Keep up the work!',
+                        style: textTheme.bodySmall,
+                      ),
+                    ],
                   ),
                 ],
               ),
-              TextButton(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const MainScreen(initialIndex: 2),
-                    ),
-                  );
-                },
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Leaderboard',
-                      style: TextStyle(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.bold,
+              const SizedBox(height: 16),
+              // Wrap with Wrap to prevent right side overflow on small devices
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildStatChip(
+                        Icons.arrow_upward,
+                        earnedPts,
+                        'Earned',
+                        AppColors.success,
+                        Colors.green.shade50,
                       ),
+                      const SizedBox(width: 10),
+                      _buildStatChip(
+                        Icons.arrow_downward,
+                        negativePts,
+                        'Negative',
+                        Colors.red,
+                        Colors.red.shade50,
+                      ),
+                    ],
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const MainScreen(initialIndex: 2),
+                        ),
+                      );
+                    },
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Leaderboard',
+                          style: TextStyle(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(width: 4),
+                        Icon(
+                          Icons.arrow_forward,
+                          size: 16,
+                          color: AppColors.primary,
+                        ),
+                      ],
                     ),
-                    SizedBox(width: 4),
-                    Icon(
-                      Icons.arrow_forward,
-                      size: 16,
-                      color: AppColors.primary,
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -887,6 +940,69 @@ class _HomePageState extends State<HomePage> {
       statusBgColor = AppColors.warningBackground;
     }
 
+    final dynamic rawPoints =
+        taskItem['points_earned'] ??
+        taskItem['points'] ??
+        taskItem['points_details'] ??
+        taskItem['earned_points'] ??
+        taskItem['base_points'];
+
+    String pointsNumber = '50';
+    if (rawPoints is Map) {
+      final val =
+          rawPoints['points_earned'] ??
+          rawPoints['base_points'] ??
+          rawPoints['total_points'] ??
+          rawPoints['points'] ??
+          rawPoints['total'] ??
+          rawPoints['value'];
+      if (val != null) {
+        final numVal = double.tryParse(val.toString());
+        if (numVal != null) {
+          pointsNumber =
+              (numVal == numVal.toInt())
+                  ? numVal.toInt().toString()
+                  : numVal.toString();
+        } else {
+          final s =
+              val
+                  .toString()
+                  .replaceAll('+', '')
+                  .replaceAll(' Points', '')
+                  .replaceAll(' points', '')
+                  .trim();
+          if (s.isNotEmpty) pointsNumber = s;
+        }
+      }
+    } else if (rawPoints is num) {
+      pointsNumber =
+          (rawPoints == rawPoints.roundToDouble())
+              ? rawPoints.toInt().toString()
+              : rawPoints.toString();
+    } else if (rawPoints != null) {
+      final s =
+          rawPoints
+              .toString()
+              .replaceAll('+', '')
+              .replaceAll(' Points', '')
+              .replaceAll(' points', '')
+              .trim();
+      final numVal = double.tryParse(s);
+      if (numVal != null) {
+        pointsNumber =
+            (numVal == numVal.toInt())
+                ? numVal.toInt().toString()
+                : numVal.toString();
+      } else if (s.isNotEmpty) {
+        pointsNumber = s;
+      }
+    }
+
+    final String formattedPoints =
+        pointsNumber.startsWith('+') || pointsNumber.startsWith('-')
+            ? '$pointsNumber Points'
+            : '+$pointsNumber Points';
+
     return _buildTaskCard(
       context: context,
       rawTaskId: taskItem['id'] ?? taskItem['task_id'],
@@ -896,7 +1012,7 @@ class _HomePageState extends State<HomePage> {
       type: taskType,
       typeColor: typeColor,
       typeBgColor: typeBgColor,
-      points: '+50 Points',
+      points: formattedPoints,
       name: customerName,
       system: productName,
       location: location.isNotEmpty ? location : 'Palakkad, Kerala',
@@ -932,17 +1048,28 @@ class _HomePageState extends State<HomePage> {
         if (status.toLowerCase() == 'completed') {
           Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (context) => TaskCompletedPage(
-                rawTaskId: rawTaskId,
-                rawTask: rawTask,
-                taskId: taskId ?? '#INS1025',
-                customerName: name,
-                productName: system,
-                taskType: type,
-                location: location,
-                date: date,
-                points: points.replaceAll(' Points', ''),
-              ),
+              builder:
+                  (context) => TaskDetailPage(
+                    rawTaskId: rawTaskId,
+                    rawTask: rawTask,
+                    taskId: taskId ?? '#INS1025',
+                    customerName: name,
+                    customerPhone: customerPhone ?? '',
+                    productName: system,
+                    taskType: type,
+                    location: location,
+                    date: date,
+                    points:
+                        points
+                            .replaceAll(' Points', '')
+                            .replaceAll(' points', '')
+                            .trim(),
+                    locationLink:
+                        rawTask?['site_details']?['location_link']
+                            ?.toString() ??
+                        rawTask?['customer_details']?['location_link']
+                            ?.toString(),
+                  ),
             ),
           );
           return;
@@ -964,7 +1091,15 @@ class _HomePageState extends State<HomePage> {
                   taskType: type,
                   location: location,
                   date: date,
-                  points: points.replaceAll(' Points', ''),
+                  locationLink:
+                      rawTask?['site_details']?['location_link']?.toString() ??
+                      rawTask?['customer_details']?['location_link']
+                          ?.toString(),
+                  points:
+                      points
+                          .replaceAll(' Points', '')
+                          .replaceAll(' points', '')
+                          .trim(),
                   status: status,
                   initialStep:
                       status.toLowerCase().contains('progress') ? 1 : 0,
@@ -1030,14 +1165,18 @@ class _HomePageState extends State<HomePage> {
                           ),
                         ],
                       ),
-                      Text(
-                        points,
-                        style: const TextStyle(
-                          color: AppColors.success,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
+                      if (status.toLowerCase().contains('complete'))
+                        _ScallopBadge(
+                          label: () {
+                            final s = points
+                                .replaceAll(' Points', '')
+                                .replaceAll(' points', '')
+                                .trim();
+                            return s.startsWith('+') || s.startsWith('-')
+                                ? s
+                                : '+$s';
+                          }(),
                         ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -1105,4 +1244,83 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+}
+
+/// Scalloped "+50 Points" badge for completed tasks from the Figma task card.
+class _ScallopBadge extends StatelessWidget {
+  final String label;
+  const _ScallopBadge({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _ScallopPainter(),
+      child: SizedBox(
+        width: 50,
+        height: 50,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF7C3AED),
+                height: 1.1,
+              ),
+            ),
+            const Text(
+              'Points',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF7C3AED),
+                height: 1.1,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ScallopPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    const bumps = 12;
+    const steps = 180;
+    final center = size.center(Offset.zero);
+    final outer = size.width / 2;
+    final inner = outer * 0.9;
+
+    final path = Path();
+    for (var i = 0; i <= steps; i++) {
+      final t = i / steps * 2 * math.pi;
+      final r = inner + (outer - inner) * (0.5 + 0.5 * math.cos(bumps * t));
+      final p = Offset(
+        center.dx + r * math.cos(t),
+        center.dy + r * math.sin(t),
+      );
+      if (i == 0) {
+        path.moveTo(p.dx, p.dy);
+      } else {
+        path.lineTo(p.dx, p.dy);
+      }
+    }
+    path.close();
+
+    canvas.drawPath(path, Paint()..color = const Color(0xFFF3EAFF));
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = const Color(0xFFE4D2FF)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

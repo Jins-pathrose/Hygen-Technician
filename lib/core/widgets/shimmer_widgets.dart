@@ -78,6 +78,24 @@ class ShimmerCircle extends StatelessWidget {
   }
 }
 
+/// Shimmer skeleton for Performance Card
+class PerformanceCardShimmer extends StatelessWidget {
+  const PerformanceCardShimmer({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AppShimmer(
+      child: Container(
+        height: 140,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+        ),
+      ),
+    );
+  }
+}
+
 /// Shimmer skeleton for Overview 4-Card row
 class OverviewCardsShimmer extends StatelessWidget {
   const OverviewCardsShimmer({super.key});
