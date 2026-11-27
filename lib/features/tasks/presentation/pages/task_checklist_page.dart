@@ -13,6 +13,7 @@ import 'package:hygen_technician/features/home/presentation/pages/main_screen.da
 import 'package:hygen_technician/features/tasks/presentation/bloc/tasks_bloc.dart';
 import 'package:hygen_technician/features/tasks/presentation/bloc/tasks_event.dart';
 import 'package:hygen_technician/features/tasks/presentation/pages/task_completed_page.dart';
+import 'package:hygen_technician/features/tasks/data/models/spare_part_model.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class TaskChecklistPage extends StatefulWidget {
@@ -195,9 +196,12 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         widget.rawTask?['site_details'] as Map?;
     final villaFlat = siteDetails?['villa_flat_no']?.toString();
     final siteAddr = siteDetails?['address']?.toString();
-    if (villaFlat != null && villaFlat.trim().isNotEmpty)
+    if (villaFlat != null && villaFlat.trim().isNotEmpty) {
       return villaFlat.trim();
-    if (siteAddr != null && siteAddr.trim().isNotEmpty) return siteAddr.trim();
+    }
+    if (siteAddr != null && siteAddr.trim().isNotEmpty) {
+      return siteAddr.trim();
+    }
 
     final customerDetails =
         _taskDetails?['customer_details'] as Map? ??
@@ -310,7 +314,9 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
 
   // Step 2 (Site Visit Details)
   final List<_SitePhoto> _photos = [];
-  final TextEditingController _tdsController = TextEditingController();
+  final TextEditingController _siteInputTdsController = TextEditingController();
+  final TextEditingController _siteOutputTdsController = TextEditingController();
+  bool _showSiteTdsValidationError = false;
   bool _waterReady = false;
   bool _electricityReady = false;
   bool _siteReady = false;
@@ -345,6 +351,9 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
 
   final List<String> _selectedParts = [];
   final TextEditingController _partsInputController = TextEditingController();
+  List<SparePartItem> _availableSpareParts = [];
+  bool _isLoadingSpareParts = false;
+  bool _showTdsValidationError = false;
 
   String _serviceStageDone = 'S1 – Site Preparation & Mounting';
   final List<String> _serviceStageOptions = [
@@ -369,14 +378,14 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   final List<FocusNode> _otpFocusNodes = List.generate(4, (_) => FocusNode());
   Timer? _resendTimer;
   int _secondsRemaining = 28;
-  String? _generatedOtp;
 
   String _normalizePaymentMode(String mode) {
     final lower = mode.trim().toLowerCase();
     if (lower.contains('cash')) return 'cash';
     if (lower.contains('cheque') || lower.contains('check')) return 'cheque';
-    if (lower.contains('wire') || lower.contains('wired'))
+    if (lower.contains('wire') || lower.contains('wired')) {
       return 'wired_transfer';
+    }
     if (lower.contains('pos')) return 'pos';
     if (lower.contains('link')) return 'payment_link';
     if (lower.contains('tabby')) return 'tabby';
@@ -404,24 +413,6 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
       return parsed.toStringAsFixed(2);
     }
     return clean;
-  }
-
-  void _setOtpDigits(String otp) {
-    _generatedOtp = otp;
-    if (otp.length != _otpControllers.length &&
-        (otp.length == 4 || otp.length == 6)) {
-      while (_otpControllers.length < otp.length) {
-        _otpControllers.add(TextEditingController());
-        _otpFocusNodes.add(FocusNode());
-      }
-      while (_otpControllers.length > otp.length) {
-        _otpControllers.removeLast().dispose();
-        _otpFocusNodes.removeLast().dispose();
-      }
-    }
-    for (int i = 0; i < _otpControllers.length && i < otp.length; i++) {
-      _otpControllers[i].text = otp[i];
-    }
   }
 
   @override
@@ -466,6 +457,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
     _currentStep = widget.initialStep;
     _selectedProduct = _productOptions.first;
     _fetchProducts();
+    _fetchSpareParts();
 
     _manualProductController = TextEditingController(text: '');
     _remarksController = TextEditingController(text: '');
@@ -533,6 +525,18 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
       _paymentAmountController = TextEditingController(text: '');
     }
 
+    final initialSite = widget.rawTask?['site_details'];
+    if (initialSite is Map) {
+      final inTds = initialSite['input_tds'] ??
+          initialSite['water_input_tds'] ??
+          initialSite['tds_value'] ??
+          initialSite['water_tds'];
+      final outTds =
+          initialSite['output_tds'] ?? initialSite['water_output_tds'];
+      if (inTds != null) _siteInputTdsController.text = inTds.toString();
+      if (outTds != null) _siteOutputTdsController.text = outTds.toString();
+    }
+
     _fetchTaskDetails();
     _startResendTimer();
   }
@@ -550,6 +554,20 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
             try {
               _taskStartedAt = DateTime.parse(startedStr);
             } catch (_) {}
+          }
+          final site = details['site_details'];
+          if (site is Map) {
+            final inTds = site['input_tds'] ??
+                site['water_input_tds'] ??
+                site['tds_value'] ??
+                site['water_tds'];
+            final outTds = site['output_tds'] ?? site['water_output_tds'];
+            if (inTds != null && _siteInputTdsController.text.isEmpty) {
+              _siteInputTdsController.text = inTds.toString();
+            }
+            if (outTds != null && _siteOutputTdsController.text.isEmpty) {
+              _siteOutputTdsController.text = outTds.toString();
+            }
           }
           final inst = details['installation_details'];
           if (inst is Map) {
@@ -639,6 +657,479 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
     } catch (_) {}
   }
 
+  Future<void> _fetchSpareParts() async {
+    if (!isInstallation) return;
+    setState(() => _isLoadingSpareParts = true);
+    try {
+      final list = await taskRepository.getSpareParts();
+      if (mounted) {
+        setState(() {
+          _availableSpareParts = list.where((p) => p.isActive).toList();
+          _isLoadingSpareParts = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoadingSpareParts = false);
+      }
+    }
+  }
+
+  String _getPartDisplayLabel(String partName) {
+    for (final p in _availableSpareParts) {
+      if (p.name.toLowerCase() == partName.toLowerCase() ||
+          p.partCode.toLowerCase() == partName.toLowerCase()) {
+        if (p.partCode.isNotEmpty && p.name != p.partCode) {
+          return '${p.name} (${p.partCode})';
+        }
+        return p.name;
+      }
+    }
+    return partName;
+  }
+
+  void _showSparePartsSelectorModal() {
+    String searchQuery = '';
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (bottomSheetContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final q = searchQuery.toLowerCase().trim();
+            final filtered = _availableSpareParts.where((p) {
+              if (q.isEmpty) return true;
+              return p.name.toLowerCase().contains(q) ||
+                  p.partCode.toLowerCase().contains(q) ||
+                  p.description.toLowerCase().contains(q);
+            }).toList();
+
+            final hasExactMatch = _availableSpareParts.any(
+              (p) => p.name.toLowerCase() == q,
+            );
+
+            return Container(
+              height: MediaQuery.of(context).size.height * 0.75,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 4,
+                    margin: const EdgeInsets.only(top: 12, bottom: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE2E8F0),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFE0F2FE),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.build_circle_outlined,
+                            color: Color(0xFF0284C7),
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Select Spare Parts',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: _ink,
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Select parts used from the catalog',
+                                style: TextStyle(fontSize: 12, color: _muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close, color: _muted, size: 20),
+                          onPressed: () => Navigator.of(bottomSheetContext).pop(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1, color: _line),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: _line),
+                      ),
+                      child: TextField(
+                        onChanged: (val) {
+                          setModalState(() => searchQuery = val);
+                        },
+                        style: const TextStyle(fontSize: 14, color: _ink),
+                        decoration: InputDecoration(
+                          hintText: 'Search by part name or code...',
+                          hintStyle: const TextStyle(fontSize: 13, color: _faint),
+                          prefixIcon: const Icon(Icons.search, color: _muted, size: 20),
+                          suffixIcon: searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear, size: 16, color: _muted),
+                                  onPressed: () {
+                                    setModalState(() => searchQuery = '');
+                                  },
+                                )
+                              : null,
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: _isLoadingSpareParts
+                        ? const Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CircularProgressIndicator(),
+                                SizedBox(height: 12),
+                                Text(
+                                  'Loading spare parts...',
+                                  style: TextStyle(fontSize: 13, color: _muted),
+                                ),
+                              ],
+                            ),
+                          )
+                        : _availableSpareParts.isEmpty
+                            ? Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.inventory_2_outlined,
+                                      size: 40,
+                                      color: _faint,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    const Text(
+                                      'No spare parts found',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: _slate,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    const Text(
+                                      'Could not load spare parts from server',
+                                      style: TextStyle(fontSize: 12, color: _muted),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    OutlinedButton.icon(
+                                      onPressed: () async {
+                                        setModalState(() {});
+                                        await _fetchSpareParts();
+                                        setModalState(() {});
+                                        if (mounted) setState(() {});
+                                      },
+                                      icon: const Icon(Icons.refresh, size: 16),
+                                      label: const Text('Retry'),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : ListView(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 6,
+                                ),
+                                children: [
+                                  if (filtered.isEmpty) ...[
+                                    const Padding(
+                                      padding: EdgeInsets.symmetric(vertical: 24),
+                                      child: Center(
+                                        child: Text(
+                                          'No catalog spare parts match your search',
+                                          style: TextStyle(fontSize: 13, color: _muted),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  for (int idx = 0; idx < filtered.length; idx++) ...[
+                                    () {
+                                      final part = filtered[idx];
+                                      final isSelected =
+                                          _selectedParts.contains(part.name);
+
+                                      return Column(
+                                        children: [
+                                          InkWell(
+                                            onTap: () {
+                                              setState(() {
+                                                if (isSelected) {
+                                                  _selectedParts.remove(part.name);
+                                                } else {
+                                                  _selectedParts.add(part.name);
+                                                }
+                                              });
+                                              setModalState(() {});
+                                            },
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(
+                                                vertical: 12,
+                                                horizontal: 4,
+                                              ),
+                                              child: Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Container(
+                                                    width: 22,
+                                                    height: 22,
+                                                    margin: const EdgeInsets.only(
+                                                      top: 2,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: isSelected
+                                                          ? const Color(0xFF0284C7)
+                                                          : Colors.white,
+                                                      borderRadius:
+                                                          BorderRadius.circular(6),
+                                                      border: Border.all(
+                                                        color: isSelected
+                                                            ? const Color(0xFF0284C7)
+                                                            : const Color(
+                                                              0xFFCBD5E1,
+                                                            ),
+                                                        width: 1.5,
+                                                      ),
+                                                    ),
+                                                    child: isSelected
+                                                        ? const Icon(
+                                                            Icons.check,
+                                                            size: 16,
+                                                            color: Colors.white,
+                                                          )
+                                                        : null,
+                                                  ),
+                                                  const SizedBox(width: 12),
+                                                  Expanded(
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Row(
+                                                          children: [
+                                                            Expanded(
+                                                              child: Text(
+                                                                part.name,
+                                                                style: TextStyle(
+                                                                  fontSize: 14,
+                                                                  fontWeight:
+                                                                      isSelected
+                                                                          ? FontWeight.bold
+                                                                          : FontWeight.w600,
+                                                                  color: isSelected
+                                                                      ? const Color(
+                                                                        0xFF0369A1,
+                                                                      )
+                                                                      : _ink,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                            if (part.partCode
+                                                                .isNotEmpty)
+                                                              Container(
+                                                                padding:
+                                                                    const EdgeInsets.symmetric(
+                                                                  horizontal: 8,
+                                                                  vertical: 2,
+                                                                ),
+                                                                decoration: BoxDecoration(
+                                                                  color: const Color(
+                                                                    0xFFF1F5F9,
+                                                                  ),
+                                                                  borderRadius:
+                                                                      BorderRadius.circular(
+                                                                    6,
+                                                                  ),
+                                                                  border: Border.all(
+                                                                    color: const Color(
+                                                                      0xFFE2E8F0,
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                                child: Text(
+                                                                  part.partCode,
+                                                                  style:
+                                                                      const TextStyle(
+                                                                    fontSize: 11,
+                                                                    fontWeight:
+                                                                        FontWeight.w600,
+                                                                    color: Color(
+                                                                      0xFF475569,
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                          ],
+                                                        ),
+                                                        if (part.description
+                                                            .isNotEmpty) ...[
+                                                          const SizedBox(
+                                                            height: 3,
+                                                          ),
+                                                          Text(
+                                                            part.description,
+                                                            style: const TextStyle(
+                                                              fontSize: 12,
+                                                              color: _muted,
+                                                            ),
+                                                            maxLines: 2,
+                                                            overflow: TextOverflow
+                                                                .ellipsis,
+                                                          ),
+                                                        ],
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                          if (idx < filtered.length - 1)
+                                            const Divider(height: 1, color: _line),
+                                        ],
+                                      );
+                                    }(),
+                                  ],
+                                  if (searchQuery.trim().isNotEmpty &&
+                                      !hasExactMatch) ...[
+                                    const SizedBox(height: 8),
+                                    ListTile(
+                                      leading: const Icon(
+                                        Icons.add_circle_outline,
+                                        color: Color(0xFF0284C7),
+                                      ),
+                                      title: Text(
+                                        'Add "${searchQuery.trim()}"',
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          color: Color(0xFF0284C7),
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      subtitle: const Text(
+                                        'Add as custom spare part',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: _muted,
+                                        ),
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        side: const BorderSide(
+                                          color: Color(0xFFBAE6FD),
+                                        ),
+                                      ),
+                                      tileColor: const Color(0xFFF0F9FF),
+                                      onTap: () {
+                                        final custom = searchQuery.trim();
+                                        if (!_selectedParts.contains(custom)) {
+                                          setState(() => _selectedParts.add(custom));
+                                          setModalState(() => searchQuery = '');
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              ),
+                  ),
+                  Container(
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      12,
+                      20,
+                      MediaQuery.of(context).viewInsets.bottom + 16,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      border: Border(top: BorderSide(color: _line)),
+                    ),
+                    child: Row(
+                      children: [
+                        if (_selectedParts.isNotEmpty)
+                          TextButton(
+                            onPressed: () {
+                              setState(() => _selectedParts.clear());
+                              setModalState(() {});
+                            },
+                            child: const Text(
+                              'Clear All',
+                              style: TextStyle(
+                                color: Color(0xFFEF4444),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        const Spacer(),
+                        ElevatedButton(
+                          onPressed: () => Navigator.of(bottomSheetContext).pop(),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0284C7),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            elevation: 0,
+                          ),
+                          child: Text(
+                            _selectedParts.isEmpty
+                                ? 'Done'
+                                : 'Done (${_selectedParts.length})',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _startResendTimer() {
     _resendTimer?.cancel();
     _secondsRemaining = 28;
@@ -673,7 +1164,8 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   void dispose() {
     _manualProductController.dispose();
     _remarksController.dispose();
-    _tdsController.dispose();
+    _siteInputTdsController.dispose();
+    _siteOutputTdsController.dispose();
     _materialsController.dispose();
     _thirdPartyController.dispose();
     _inputTdsController.dispose();
@@ -701,20 +1193,42 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
 
   Future<void> _onStepNext() async {
     if (!isInstallation) {
-      if (_currentStep == 1 &&
-          _isManualProduct &&
-          _manualProductController.text.trim().isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Please enter the suggested product name or select from list',
+      if (_currentStep == 1) {
+        final inTds = _siteInputTdsController.text.trim();
+        final outTds = _siteOutputTdsController.text.trim();
+        if (inTds.isEmpty || outTds.isEmpty) {
+          setState(() => _showSiteTdsValidationError = true);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Water Input TDS and Output TDS are mandatory fields. Please enter both values.',
+              ),
+              backgroundColor: Color(0xFFEF4444),
             ),
-            backgroundColor: Color(0xFFEF4444),
-          ),
-        );
-        return;
+          );
+          return;
+        }
+
+        if (_isManualProduct &&
+            _manualProductController.text.trim().isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Please enter the suggested product name or select from list',
+              ),
+              backgroundColor: Color(0xFFEF4444),
+            ),
+          );
+          return;
+        }
       }
       if (_currentStep < 3) {
+        if (_currentStep == 2) {
+          for (final c in _otpControllers) {
+            c.clear();
+          }
+          _startResendTimer();
+        }
         setState(() => _currentStep++);
       } else {
         _completeTask();
@@ -725,6 +1239,20 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
     if (_currentStep == 0) {
       setState(() => _currentStep = 1);
     } else if (_currentStep == 1) {
+      final inputTds = _inputTdsController.text.trim();
+      final outputTds = _outputTdsController.text.trim();
+      if (inputTds.isEmpty || outputTds.isEmpty) {
+        setState(() => _showTdsValidationError = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Input TDS and Output TDS are mandatory fields. Please enter both values.',
+            ),
+            backgroundColor: Color(0xFFEF4444),
+          ),
+        );
+        return;
+      }
       await _saveInstallationServiceInfo();
     } else if (_currentStep == 2) {
       await _saveInstallationOtherDetails();
@@ -734,6 +1262,21 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   }
 
   Future<void> _saveInstallationServiceInfo() async {
+    final inputTds = _inputTdsController.text.trim();
+    final outputTds = _outputTdsController.text.trim();
+    if (inputTds.isEmpty || outputTds.isEmpty) {
+      setState(() => _showTdsValidationError = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Input TDS and Output TDS are mandatory fields. Please enter both values.',
+          ),
+          backgroundColor: Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
+
     setState(() => _isSavingStep = true);
     try {
       final parts = _selectedParts.join(', ');
@@ -797,15 +1340,14 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
       try {
         final otpRes = await taskRepository.requestCustomerOtp(effectiveTaskId);
         msg = otpRes['message']?.toString();
-        final rawOtp = otpRes['otp']?.toString().trim();
-        if (rawOtp != null && rawOtp.isNotEmpty) {
-          _setOtpDigits(rawOtp);
-        }
       } catch (otpErr) {
         debugPrint('Error requesting customer OTP: $otpErr');
       }
 
       if (mounted) {
+        for (final c in _otpControllers) {
+          c.clear();
+        }
         _startResendTimer();
         setState(() {
           _isSavingStep = false;
@@ -845,11 +1387,25 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   }
 
   Future<void> _completeInstallationTask() async {
-    final otp = _enteredOtp.isNotEmpty ? _enteredOtp : (_generatedOtp ?? '');
+    final otp = _enteredOtp;
     if (otp.length < 4) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please enter the complete customer OTP'),
+          content: Text('Please enter the complete 4-digit customer OTP'),
+          backgroundColor: Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
+
+    final inputTdsVal = _inputTdsController.text.trim();
+    final outputTdsVal = _outputTdsController.text.trim();
+    if (inputTdsVal.isEmpty || outputTdsVal.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Input TDS and Output TDS are mandatory fields. Please enter both values.',
+          ),
           backgroundColor: Color(0xFFEF4444),
         ),
       );
@@ -1128,6 +1684,20 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
       return;
     }
 
+    final inTds = _siteInputTdsController.text.trim();
+    final outTds = _siteOutputTdsController.text.trim();
+    if (inTds.isEmpty || outTds.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Water Input TDS and Output TDS are mandatory fields. Please enter both values.',
+          ),
+          backgroundColor: Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
+
     if (_isManualProduct && _manualProductController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1148,10 +1718,12 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         'water_connection_ready': _waterReady,
         'electricity_connection_ready': _electricityReady,
         'site_ready': _siteReady,
+        'water_input_tds': inTds,
+        'water_output_tds': outTds,
+        'input_tds': inTds,
+        'output_tds': outTds,
+        'tds_value': inTds,
       };
-      if (_tdsController.text.trim().isNotEmpty) {
-        siteChecklist['water_input_tds'] = _tdsController.text.trim();
-      }
 
       final List<File> photoFiles =
           _photos.where((p) => p.file != null).map((p) => p.file!).toList();
@@ -1188,6 +1760,8 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
             _remarksController.text.trim().isNotEmpty
                 ? _remarksController.text.trim()
                 : '',
+        inputTds: inTds,
+        outputTds: outTds,
         photos: photoFiles,
       );
 
@@ -1579,37 +2153,46 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
   Widget _buildStepper() {
     final titles =
         isInstallation
-            ? const [
-              'Site Details',
-              'Service Info',
-              'Other Details',
-              'Customer OTP',
-            ]
+            ? const ['Site Details', 'Service Info', 'Other Details', 'OTP']
             : const ['Site Details', 'Site Visit', 'Report', 'Customer OTP'];
-    final children = <Widget>[];
-
-    for (var i = 0; i < titles.length; i++) {
-      children.add(_buildStepNode(i, titles[i]));
-      if (i < titles.length - 1) {
-        children.add(
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 14, left: 4, right: 4),
-              child: Container(
-                height: 2,
-                color: _currentStep > i ? _blue : _line,
-              ),
-            ),
-          ),
-        );
-      }
-    }
+    final count = titles.length;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: children,
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final cell = c.maxWidth / count;
+          final lineStart = cell / 2;
+          final lineLength = cell * (count - 1);
+          final progress =
+              (lineLength / (count - 1)) * _currentStep.clamp(0, count - 1);
+
+          return Stack(
+            children: [
+              // base line
+              Positioned(
+                top: 14,
+                left: lineStart,
+                width: lineLength,
+                child: Container(height: 2, color: _line),
+              ),
+              // progress line
+              Positioned(
+                top: 14,
+                left: lineStart,
+                width: progress,
+                child: Container(height: 2, color: _blue),
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < count; i++)
+                    SizedBox(width: cell, child: _buildStepNode(i, titles[i])),
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1650,6 +2233,8 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
           Text(
             title,
             maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w500,
@@ -1806,34 +2391,45 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Row 1: type chip + status
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 15,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0F2FE),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    widget.taskType,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _blue,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const Spacer(),
+              _buildStatusBadge(widget.status),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Row 2: details + points badge
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 15,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE0F2FE),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        widget.taskType,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: _blue,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
                     Text(
                       effectiveCustomerName,
                       style: const TextStyle(
@@ -1873,6 +2469,8 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
           const SizedBox(height: 14),
           const Divider(height: 1, color: _line),
           const SizedBox(height: 12),
+
+          // Row 3: location (+ map chip) and date
           Row(
             children: [
               const Icon(Icons.location_on_outlined, size: 14, color: _faint),
@@ -1886,7 +2484,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                 ),
               ),
               if (effectiveLocationLink != null) ...[
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 GestureDetector(
                   onTap: () => _openLocationLink(effectiveLocationLink!),
                   child: Container(
@@ -1917,7 +2515,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                   ),
                 ),
               ],
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
               const Icon(
                 Icons.calendar_today_outlined,
                 size: 14,
@@ -1928,8 +2526,6 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                 widget.date,
                 style: const TextStyle(fontSize: 11, color: _muted),
               ),
-              const SizedBox(width: 8),
-              _buildStatusBadge(widget.status),
             ],
           ),
         ],
@@ -1979,14 +2575,19 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
     return Padding(
       padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
       child: Row(
-        crossAxisAlignment:
-            multiline ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: _muted)),
-          const SizedBox(width: 16),
+          SizedBox(
+            width: 110,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: _muted, height: 1.35),
+            ),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
-              value,
+              value.isEmpty ? '—' : value,
               textAlign: TextAlign.right,
               style: const TextStyle(
                 fontSize: 12,
@@ -2206,15 +2807,276 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         ),
         const SizedBox(height: 14),
 
-        // Water Input TDS
+        // Water Test Details (Input TDS & Output TDS)
         _sectionCard(
           icon: Icons.water_drop,
-          title: 'Water Input TDS',
-          child: TextField(
-            controller: _tdsController,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            style: const TextStyle(fontSize: 15, color: _ink),
-            decoration: _inputDecoration('Enter TDS value (ppm)'),
+          title: 'Water Test Details',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  // Input TDS
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: (_showSiteTdsValidationError &&
+                                  _siteInputTdsController.text.trim().isEmpty)
+                              ? const Color(0xFFEF4444)
+                              : _line,
+                          width: (_showSiteTdsValidationError &&
+                                  _siteInputTdsController.text.trim().isEmpty)
+                              ? 1.5
+                              : 1.0,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: (_showSiteTdsValidationError &&
+                                      _siteInputTdsController.text
+                                          .trim()
+                                          .isEmpty)
+                                  ? const Color(0xFFFEE2E2)
+                                  : const Color(0xFFF1F5F9),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.arrow_downward,
+                              color: (_showSiteTdsValidationError &&
+                                      _siteInputTdsController.text
+                                          .trim()
+                                          .isEmpty)
+                                  ? const Color(0xFFEF4444)
+                                  : _slate,
+                              size: 18,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                RichText(
+                                  text: const TextSpan(
+                                    text: 'Input TDS (ppm) ',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: _muted,
+                                    ),
+                                    children: [
+                                      TextSpan(
+                                        text: '*',
+                                        style: TextStyle(
+                                          color: Color(0xFFEF4444),
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                TextField(
+                                  controller: _siteInputTdsController,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  onChanged: (_) {
+                                    if (_showSiteTdsValidationError &&
+                                        _siteInputTdsController.text
+                                            .trim()
+                                            .isNotEmpty &&
+                                        _siteOutputTdsController.text
+                                            .trim()
+                                            .isNotEmpty) {
+                                      setState(
+                                        () =>
+                                            _showSiteTdsValidationError = false,
+                                      );
+                                    } else {
+                                      setState(() {});
+                                    }
+                                  },
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: _ink,
+                                  ),
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    border: InputBorder.none,
+                                    hintText: 'Required',
+                                    hintStyle: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.normal,
+                                      color: Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  // Output TDS
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: (_showSiteTdsValidationError &&
+                                  _siteOutputTdsController.text.trim().isEmpty)
+                              ? const Color(0xFFEF4444)
+                              : _line,
+                          width: (_showSiteTdsValidationError &&
+                                  _siteOutputTdsController.text.trim().isEmpty)
+                              ? 1.5
+                              : 1.0,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: (_showSiteTdsValidationError &&
+                                      _siteOutputTdsController.text
+                                          .trim()
+                                          .isEmpty)
+                                  ? const Color(0xFFFEE2E2)
+                                  : const Color(0xFFF1F5F9),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.arrow_upward,
+                              color: (_showSiteTdsValidationError &&
+                                      _siteOutputTdsController.text
+                                          .trim()
+                                          .isEmpty)
+                                  ? const Color(0xFFEF4444)
+                                  : _slate,
+                              size: 18,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                RichText(
+                                  text: const TextSpan(
+                                    text: 'Output TDS (ppm) ',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: _muted,
+                                    ),
+                                    children: [
+                                      TextSpan(
+                                        text: '*',
+                                        style: TextStyle(
+                                          color: Color(0xFFEF4444),
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                TextField(
+                                  controller: _siteOutputTdsController,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  onChanged: (_) {
+                                    if (_showSiteTdsValidationError &&
+                                        _siteInputTdsController.text
+                                            .trim()
+                                            .isNotEmpty &&
+                                        _siteOutputTdsController.text
+                                            .trim()
+                                            .isNotEmpty) {
+                                      setState(
+                                        () =>
+                                            _showSiteTdsValidationError = false,
+                                      );
+                                    } else {
+                                      setState(() {});
+                                    }
+                                  },
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: _ink,
+                                  ),
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    border: InputBorder.none,
+                                    hintText: 'Required',
+                                    hintStyle: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.normal,
+                                      color: Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_showSiteTdsValidationError &&
+                  (_siteInputTdsController.text.trim().isEmpty ||
+                      _siteOutputTdsController.text.trim().isEmpty)) ...[
+                const SizedBox(height: 8),
+                const Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: 14,
+                      color: Color(0xFFEF4444),
+                    ),
+                    SizedBox(width: 5),
+                    Text(
+                      'Both Input TDS and Output TDS are mandatory fields',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFFEF4444),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
           ),
         ),
         const SizedBox(height: 14),
@@ -2838,125 +3700,255 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
         _sectionCard(
           icon: Icons.water_drop,
           title: 'Water Test Details',
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Input TDS
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: _line),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFF1F5F9),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.arrow_downward,
-                          color: _slate,
-                          size: 18,
+              Row(
+                children: [
+                  // Input TDS
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: (_showTdsValidationError &&
+                                  _inputTdsController.text.trim().isEmpty)
+                              ? const Color(0xFFEF4444)
+                              : _line,
+                          width: (_showTdsValidationError &&
+                                  _inputTdsController.text.trim().isEmpty)
+                              ? 1.5
+                              : 1.0,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Input TDS (ppm)',
-                              style: TextStyle(fontSize: 11, color: _muted),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: (_showTdsValidationError &&
+                                      _inputTdsController.text.trim().isEmpty)
+                                  ? const Color(0xFFFEE2E2)
+                                  : const Color(0xFFF1F5F9),
+                              shape: BoxShape.circle,
                             ),
-                            const SizedBox(height: 2),
-                            TextField(
-                              controller: _inputTdsController,
-                              keyboardType: TextInputType.number,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: _ink,
-                              ),
-                              decoration: const InputDecoration(
-                                isDense: true,
-                                contentPadding: EdgeInsets.zero,
-                                border: InputBorder.none,
-                              ),
+                            child: Icon(
+                              Icons.arrow_downward,
+                              color: (_showTdsValidationError &&
+                                      _inputTdsController.text.trim().isEmpty)
+                                  ? const Color(0xFFEF4444)
+                                  : _slate,
+                              size: 18,
                             ),
-                          ],
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                RichText(
+                                  text: const TextSpan(
+                                    text: 'Input TDS (ppm) ',
+                                    style: TextStyle(fontSize: 11, color: _muted),
+                                    children: [
+                                      TextSpan(
+                                        text: '*',
+                                        style: TextStyle(
+                                          color: Color(0xFFEF4444),
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                TextField(
+                                  controller: _inputTdsController,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  onChanged: (_) {
+                                    if (_showTdsValidationError &&
+                                        _inputTdsController.text
+                                            .trim()
+                                            .isNotEmpty &&
+                                        _outputTdsController.text
+                                            .trim()
+                                            .isNotEmpty) {
+                                      setState(
+                                        () => _showTdsValidationError = false,
+                                      );
+                                    } else {
+                                      setState(() {});
+                                    }
+                                  },
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: _ink,
+                                  ),
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    border: InputBorder.none,
+                                    hintText: 'Required',
+                                    hintStyle: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.normal,
+                                      color: Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  // Output TDS
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: (_showTdsValidationError &&
+                                  _outputTdsController.text.trim().isEmpty)
+                              ? const Color(0xFFEF4444)
+                              : _line,
+                          width: (_showTdsValidationError &&
+                                  _outputTdsController.text.trim().isEmpty)
+                              ? 1.5
+                              : 1.0,
                         ),
                       ),
-                    ],
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: (_showTdsValidationError &&
+                                      _outputTdsController.text.trim().isEmpty)
+                                  ? const Color(0xFFFEE2E2)
+                                  : const Color(0xFFF1F5F9),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.arrow_upward,
+                              color: (_showTdsValidationError &&
+                                      _outputTdsController.text.trim().isEmpty)
+                                  ? const Color(0xFFEF4444)
+                                  : _slate,
+                              size: 18,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                RichText(
+                                  text: const TextSpan(
+                                    text: 'Output TDS (ppm) ',
+                                    style: TextStyle(fontSize: 11, color: _muted),
+                                    children: [
+                                      TextSpan(
+                                        text: '*',
+                                        style: TextStyle(
+                                          color: Color(0xFFEF4444),
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                TextField(
+                                  controller: _outputTdsController,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  onChanged: (_) {
+                                    if (_showTdsValidationError &&
+                                        _inputTdsController.text
+                                            .trim()
+                                            .isNotEmpty &&
+                                        _outputTdsController.text
+                                            .trim()
+                                            .isNotEmpty) {
+                                      setState(
+                                        () => _showTdsValidationError = false,
+                                      );
+                                    } else {
+                                      setState(() {});
+                                    }
+                                  },
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: _ink,
+                                  ),
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    border: InputBorder.none,
+                                    hintText: 'Required',
+                                    hintStyle: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.normal,
+                                      color: Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-              const SizedBox(width: 12),
-              // Output TDS
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: _line),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFF1F5F9),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.arrow_upward,
-                          color: _slate,
-                          size: 18,
-                        ),
+              if (_showTdsValidationError &&
+                  (_inputTdsController.text.trim().isEmpty ||
+                      _outputTdsController.text.trim().isEmpty)) ...[
+                const SizedBox(height: 8),
+                const Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: 14,
+                      color: Color(0xFFEF4444),
+                    ),
+                    SizedBox(width: 5),
+                    Text(
+                      'Both Input TDS and Output TDS are mandatory fields',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFFEF4444),
+                        fontWeight: FontWeight.w500,
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Output TDS (ppm)',
-                              style: TextStyle(fontSize: 11, color: _muted),
-                            ),
-                            const SizedBox(height: 2),
-                            TextField(
-                              controller: _outputTdsController,
-                              keyboardType: TextInputType.number,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: _ink,
-                              ),
-                              decoration: const InputDecoration(
-                                isDense: true,
-                                contentPadding: EdgeInsets.zero,
-                                border: InputBorder.none,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ),
+              ],
             ],
           ),
         ),
@@ -2977,22 +3969,32 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                     for (int i = 0; i < _selectedParts.length; i++)
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
+                          horizontal: 10,
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFE0F2FE),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFBAE6FD)),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              _selectedParts[i],
-                              style: const TextStyle(
-                                fontSize: 13,
-                                color: Color(0xFF0284C7),
-                                fontWeight: FontWeight.w500,
+                            const Icon(
+                              Icons.build_circle_outlined,
+                              size: 14,
+                              color: Color(0xFF0284C7),
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                _getPartDisplayLabel(_selectedParts[i]),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF0369A1),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             const SizedBox(width: 6),
@@ -3014,45 +4016,51 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                 ),
                 const SizedBox(height: 12),
               ],
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: _line),
-                ),
-                child: TextField(
-                  controller: _partsInputController,
-                  style: const TextStyle(fontSize: 14, color: _ink),
-                  decoration: InputDecoration(
-                    hintText: 'Select Parts Used',
-                    hintStyle: const TextStyle(fontSize: 14, color: _muted),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 12,
-                    ),
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.search, color: _slate, size: 20),
-                      onPressed: () {
-                        final text = _partsInputController.text.trim();
-                        if (text.isNotEmpty && !_selectedParts.contains(text)) {
-                          setState(() {
-                            _selectedParts.add(text);
-                            _partsInputController.clear();
-                          });
-                        }
-                      },
-                    ),
+              InkWell(
+                onTap: _showSparePartsSelectorModal,
+                borderRadius: BorderRadius.circular(24),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
                   ),
-                  onSubmitted: (text) {
-                    final t = text.trim();
-                    if (t.isNotEmpty && !_selectedParts.contains(t)) {
-                      setState(() {
-                        _selectedParts.add(t);
-                        _partsInputController.clear();
-                      });
-                    }
-                  },
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: _line),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.search, color: _slate, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _selectedParts.isEmpty
+                              ? 'Select Parts Used'
+                              : '${_selectedParts.length} parts selected (tap to change)',
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: _selectedParts.isEmpty ? _muted : _ink,
+                            fontWeight: _selectedParts.isEmpty
+                                ? FontWeight.normal
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      if (_isLoadingSpareParts)
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      else
+                        const Icon(
+                          Icons.arrow_drop_down,
+                          color: _slate,
+                          size: 22,
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -3149,12 +4157,12 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
-                              color: _line.withOpacity(0.8),
+                              color: _line.withValues(alpha: 0.8),
                               width: 1,
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: _ink.withOpacity(0.06),
+                                color: _ink.withValues(alpha: 0.06),
                                 blurRadius: 18,
                                 offset: const Offset(0, 6),
                               ),
@@ -3168,7 +4176,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                                   vertical: 8,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: _ink.withOpacity(0.05),
+                                  color: _ink.withValues(alpha: 0.05),
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: const Text(
@@ -3199,7 +4207,7 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                                   decoration: InputDecoration(
                                     hintText: '0.00',
                                     hintStyle: TextStyle(
-                                      color: _ink.withOpacity(0.35),
+                                      color: _ink.withValues(alpha: 0.35),
                                       fontWeight: FontWeight.w500,
                                     ),
                                     border: InputBorder.none,
@@ -3473,35 +4481,6 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 14, color: _muted, height: 1.4),
               ),
-              if (_generatedOtp != null && _generatedOtp!.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFBFDBFE)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.key, color: Color(0xFF2563EB), size: 16),
-                      const SizedBox(width: 8),
-                      Text(
-                        'OTP: $_generatedOtp',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF1D4ED8),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
               const SizedBox(height: 24),
               FittedBox(
                 fit: BoxFit.scaleDown,
@@ -3518,16 +4497,16 @@ class _TaskChecklistPageState extends State<TaskChecklistPage> {
                 onTap: () async {
                   if (_secondsRemaining == 0) {
                     _startResendTimer();
+                    for (final c in _otpControllers) {
+                      c.clear();
+                    }
+                    if (_otpFocusNodes.isNotEmpty) {
+                      _otpFocusNodes.first.requestFocus();
+                    }
                     try {
                       final otpRes = await taskRepository.requestCustomerOtp(
                         effectiveTaskId,
                       );
-                      final rawOtp = otpRes['otp']?.toString().trim();
-                      if (rawOtp != null && rawOtp.isNotEmpty && mounted) {
-                        setState(() {
-                          _setOtpDigits(rawOtp);
-                        });
-                      }
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(

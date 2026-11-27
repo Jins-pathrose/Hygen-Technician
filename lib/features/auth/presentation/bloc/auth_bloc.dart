@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hygen_technician/core/di/injection.dart';
 import '../../data/repositories/auth_repository.dart';
 import 'auth_event.dart';
 import 'auth_state.dart';
@@ -19,6 +20,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     if (authRepository.isAuthenticated()) {
       final user = authRepository.getCachedUser() ?? {};
       emit(AuthAuthenticated(user: user));
+      notificationService.registerDeviceToken();
     } else {
       emit(const AuthUnauthenticated());
     }
@@ -38,6 +40,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           ? data['user'] as Map<String, dynamic>
           : <String, dynamic>{};
       emit(AuthAuthenticated(user: user));
+      notificationService.registerDeviceToken();
     } catch (e) {
       emit(const AuthFailure(
         errorMessage: 'Login failed. Please check your credentials and try again.',

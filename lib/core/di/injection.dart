@@ -6,6 +6,8 @@ import '../../features/auth/data/repositories/auth_repository.dart';
 import '../../features/leaderboard/data/repositories/leaderboard_repository.dart';
 import '../../features/profile/data/repositories/profile_repository.dart';
 import '../../features/tasks/data/repositories/task_repository.dart';
+import '../../features/notifications/data/repositories/notification_repository.dart';
+import '../services/notification_service.dart';
 import '../update/app_update_service.dart';
 import '../update/app_update_policy.dart';
 
@@ -16,6 +18,8 @@ late AuthRepository authRepository;
 late ProfileRepository profileRepository;
 late TaskRepository taskRepository;
 late LeaderboardRepository leaderboardRepository;
+late NotificationRepository notificationRepository;
+late NotificationService notificationService;
 late AppUpdateService appUpdateService;
 late AppUpdatePolicy appUpdatePolicy;
 
@@ -47,6 +51,11 @@ Future<void> initDependencies() async {
   leaderboardRepository = LeaderboardRepository(
     apiClient: apiClient,
   );
+  notificationRepository = NotificationRepository(
+    apiClient: apiClient,
+    tokenManager: tokenManager,
+  );
+  notificationService = NotificationService.instance;
   appUpdatePolicy = const AppUpdatePolicy();
   appUpdateService = AppUpdateService(dio: apiClient.dio);
 }

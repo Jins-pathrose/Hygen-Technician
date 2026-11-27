@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,12 +6,15 @@ import 'package:hygen_technician/core/widgets/shimmer_widgets.dart';
 import 'package:hygen_technician/features/home/presentation/bloc/home_bloc.dart';
 import 'package:hygen_technician/features/home/presentation/bloc/home_event.dart';
 import 'package:hygen_technician/features/home/presentation/bloc/home_state.dart';
+import 'package:hygen_technician/features/home/presentation/pages/main_screen.dart';
 import 'package:hygen_technician/features/profile/presentation/bloc/profile_bloc.dart';
 import 'package:hygen_technician/features/profile/presentation/bloc/profile_event.dart';
 import 'package:hygen_technician/features/profile/presentation/bloc/profile_state.dart';
-import 'package:hygen_technician/features/tasks/presentation/pages/task_checklist_page.dart';
-import 'package:hygen_technician/features/tasks/presentation/pages/task_detail_page.dart';
-import 'package:hygen_technician/features/home/presentation/pages/main_screen.dart';
+import 'package:hygen_technician/features/notifications/presentation/bloc/notification_bloc.dart';
+import 'package:hygen_technician/features/notifications/presentation/bloc/notification_event.dart';
+import 'package:hygen_technician/features/notifications/presentation/bloc/notification_state.dart';
+import 'package:hygen_technician/features/notifications/presentation/pages/notifications_page.dart';
+import 'package:hygen_technician/features/tasks/presentation/widgets/task_card.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -31,6 +33,7 @@ class _HomePageState extends State<HomePage> {
     _initWeekDays();
     context.read<HomeBloc>().add(const HomeFetchRequested());
     context.read<ProfileBloc>().add(const ProfileFetchRequested());
+    context.read<NotificationBloc>().add(const NotificationUnreadCountFetchRequested());
   }
 
   void _initWeekDays() {
@@ -43,6 +46,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _onRefresh() async {
     context.read<HomeBloc>().add(const HomeRefreshRequested());
     context.read<ProfileBloc>().add(const ProfileRefreshRequested());
+    context.read<NotificationBloc>().add(const NotificationUnreadCountFetchRequested());
   }
 
   @override
@@ -496,16 +500,74 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(width: 12),
             Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.grey.shade300),
-                  ),
-                  child: const Icon(
-                    Icons.notifications_none,
-                    color: AppColors.textPrimary,
-                  ),
+                BlocBuilder<NotificationBloc, NotificationState>(
+                  builder: (context, state) {
+                    final unreadCount = state.unreadCount;
+
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        InkWell(
+                          onTap: () {
+                            Navigator.of(context)
+                                .push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const NotificationsPage(),
+                                  ),
+                                )
+                                .then((_) {
+                                  if (context.mounted) {
+                                    context.read<NotificationBloc>().add(
+                                          const NotificationUnreadCountFetchRequested(),
+                                        );
+                                  }
+                                });
+                          },
+                          customBorder: const CircleBorder(),
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.grey.shade300),
+                            ),
+                            child: const Icon(
+                              Icons.notifications_none,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (unreadCount > 0)
+                          Positioned(
+                            right: -2,
+                            top: -2,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 2,
+                              ),
+                              constraints: const BoxConstraints(
+                                minWidth: 18,
+                                minHeight: 18,
+                              ),
+                              decoration: const BoxDecoration(
+                                color: Colors.red,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  unreadCount > 99 ? '99+' : '$unreadCount',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
@@ -826,501 +888,10 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildTaskCardFromApi(dynamic taskItem, TextTheme textTheme) {
-    if (taskItem is! Map<String, dynamic>) {
+    if (taskItem is! Map) {
       return const SizedBox.shrink();
     }
-
-    final taskType =
-        taskItem['task_type_display']?.toString() ??
-        (taskItem['task_type'] == 'site_visit'
-            ? 'Site Visit'
-            : taskItem['task_type'] == 'installation'
-            ? 'Installation'
-            : taskItem['task_type'] == 'amc'
-            ? 'AMC'
-            : taskItem['task_type'] == 'fmc'
-            ? 'FMC'
-            : taskItem['task_type'] == 'psc'
-            ? 'PSC'
-            : 'Site Visit');
-
-    final status =
-        taskItem['status_display']?.toString() ??
-        (taskItem['status'] == 'completed'
-            ? 'Completed'
-            : taskItem['status'] == 'in_progress'
-            ? 'In Progress'
-            : taskItem['status'] == 'assigned'
-            ? 'Assigned'
-            : taskItem['status'] == 'not_started'
-            ? 'Not Started'
-            : taskItem['status'] == 'cancelled'
-            ? 'Cancelled'
-            : 'Pending');
-
-    final customerName =
-        taskItem['customer_details']?['customer_name']?.toString() ??
-        taskItem['customer']?['customer_name']?.toString() ??
-        taskItem['site_details']?['contact_person']?.toString() ??
-        'Customer';
-
-    final customerPhone =
-        taskItem['customer_details']?['contact_number']?.toString() ??
-        taskItem['customer_details']?['whatsapp_number']?.toString() ??
-        taskItem['customer']?['contact_number']?.toString() ??
-        taskItem['site_details']?['contact_number']?.toString() ??
-        '';
-
-    final productName =
-        taskItem['product_details']?['product_name']?.toString() ??
-        taskItem['product']?['product_name']?.toString() ??
-        'Commercial RO System';
-
-    final siteArea = taskItem['site_details']?['area']?.toString();
-    final city =
-        taskItem['customer_details']?['city']?.toString() ??
-        taskItem['customer']?['city']?.toString();
-    final country =
-        taskItem['customer_details']?['country']?.toString() ??
-        taskItem['customer']?['country']?.toString();
-    final location =
-        (siteArea != null && siteArea.trim().isNotEmpty)
-            ? siteArea
-            : [
-              city,
-              country,
-            ].where((s) => s != null && s.trim().isNotEmpty).join(', ');
-
-    final date =
-        taskItem['scheduled_date']?.toString() ??
-        taskItem['schedule_details']?['scheduled_date']?.toString() ??
-        taskItem['schedule_details']?['preferred_date']?.toString() ??
-        'Today';
-
-    final taskId =
-        taskItem['contract_details']?['contract_code']?.toString() ??
-        taskItem['contract']?['contract_code']?.toString() ??
-        '#TS${taskItem['id'] ?? taskItem['task_id'] ?? '1025'}';
-
-    Color typeColor;
-    Color typeBgColor;
-    final lowerType =
-        (taskItem['task_type'] ?? taskType).toString().toLowerCase();
-    if (lowerType.contains('site_visit') || lowerType.contains('site visit')) {
-      typeColor = Colors.blue;
-      typeBgColor = Colors.blue.shade50;
-    } else if (lowerType.contains('installation')) {
-      typeColor = Colors.purple;
-      typeBgColor = Colors.purple.shade50;
-    } else if (lowerType.contains('amc') || lowerType.contains('fmc')) {
-      typeColor = const Color(0xFF0D9488);
-      typeBgColor = const Color(0xFFE6FFFA);
-    } else {
-      typeColor = AppColors.primary;
-      typeBgColor = AppColors.primary.withValues(alpha: 0.1);
-    }
-
-    Color statusColor;
-    Color statusBgColor;
-    final lowerStatus = (taskItem['status'] ?? status).toString().toLowerCase();
-    if (lowerStatus.contains('completed')) {
-      statusColor = AppColors.success;
-      statusBgColor = AppColors.successBackground;
-    } else if (lowerStatus.contains('progress')) {
-      statusColor = Colors.orange;
-      statusBgColor = Colors.orange.shade50;
-    } else if (lowerStatus.contains('assigned')) {
-      statusColor = const Color(0xFF0284C7);
-      statusBgColor = const Color(0xFFE0F2FE);
-    } else if (lowerStatus.contains('cancelled')) {
-      statusColor = Colors.red;
-      statusBgColor = Colors.red.shade50;
-    } else {
-      statusColor = AppColors.warning;
-      statusBgColor = AppColors.warningBackground;
-    }
-
-    final dynamic rawPoints =
-        taskItem['points_earned'] ??
-        taskItem['points'] ??
-        taskItem['points_details'] ??
-        taskItem['earned_points'] ??
-        taskItem['base_points'];
-
-    String pointsNumber = '50';
-    if (rawPoints is Map) {
-      final val =
-          rawPoints['points_earned'] ??
-          rawPoints['base_points'] ??
-          rawPoints['total_points'] ??
-          rawPoints['points'] ??
-          rawPoints['total'] ??
-          rawPoints['value'];
-      if (val != null) {
-        final numVal = double.tryParse(val.toString());
-        if (numVal != null) {
-          pointsNumber =
-              (numVal == numVal.toInt())
-                  ? numVal.toInt().toString()
-                  : numVal.toString();
-        } else {
-          final s =
-              val
-                  .toString()
-                  .replaceAll('+', '')
-                  .replaceAll(' Points', '')
-                  .replaceAll(' points', '')
-                  .trim();
-          if (s.isNotEmpty) pointsNumber = s;
-        }
-      }
-    } else if (rawPoints is num) {
-      pointsNumber =
-          (rawPoints == rawPoints.roundToDouble())
-              ? rawPoints.toInt().toString()
-              : rawPoints.toString();
-    } else if (rawPoints != null) {
-      final s =
-          rawPoints
-              .toString()
-              .replaceAll('+', '')
-              .replaceAll(' Points', '')
-              .replaceAll(' points', '')
-              .trim();
-      final numVal = double.tryParse(s);
-      if (numVal != null) {
-        pointsNumber =
-            (numVal == numVal.toInt())
-                ? numVal.toInt().toString()
-                : numVal.toString();
-      } else if (s.isNotEmpty) {
-        pointsNumber = s;
-      }
-    }
-
-    final String formattedPoints =
-        pointsNumber.startsWith('+') || pointsNumber.startsWith('-')
-            ? '$pointsNumber Points'
-            : '+$pointsNumber Points';
-
-    return _buildTaskCard(
-      context: context,
-      rawTaskId: taskItem['id'] ?? taskItem['task_id'],
-      rawTask: taskItem,
-      taskId: taskId,
-      customerPhone: customerPhone,
-      type: taskType,
-      typeColor: typeColor,
-      typeBgColor: typeBgColor,
-      points: formattedPoints,
-      name: customerName,
-      system: productName,
-      location: location.isNotEmpty ? location : 'Palakkad, Kerala',
-      date: date,
-      status: status,
-      statusColor: statusColor,
-      statusBgColor: statusBgColor,
-      textTheme: textTheme,
-    );
-  }
-
-  Widget _buildTaskCard({
-    required BuildContext context,
-    required String type,
-    required Color typeColor,
-    required Color typeBgColor,
-    required String points,
-    required String name,
-    required String system,
-    required String location,
-    required String date,
-    required String status,
-    required Color statusColor,
-    required Color statusBgColor,
-    required TextTheme textTheme,
-    dynamic rawTaskId,
-    Map<String, dynamic>? rawTask,
-    String? taskId,
-    String? customerPhone,
-  }) {
-    return GestureDetector(
-      onTap: () {
-        if (status.toLowerCase() == 'completed') {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder:
-                  (context) => TaskDetailPage(
-                    rawTaskId: rawTaskId,
-                    rawTask: rawTask,
-                    taskId: taskId ?? '#INS1025',
-                    customerName: name,
-                    customerPhone: customerPhone ?? '',
-                    productName: system,
-                    taskType: type,
-                    location: location,
-                    date: date,
-                    points:
-                        points
-                            .replaceAll(' Points', '')
-                            .replaceAll(' points', '')
-                            .trim(),
-                    locationLink:
-                        rawTask?['site_details']?['location_link']
-                            ?.toString() ??
-                        rawTask?['customer_details']?['location_link']
-                            ?.toString(),
-                  ),
-            ),
-          );
-          return;
-        }
-
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder:
-                (context) => TaskChecklistPage(
-                  rawTaskId: rawTaskId,
-                  rawTask: rawTask,
-                  taskId: taskId ?? '#INS1025',
-                  customerName: name,
-                  customerPhone:
-                      (customerPhone != null && customerPhone.isNotEmpty)
-                          ? customerPhone
-                          : '+91 98765 43210',
-                  productName: system,
-                  taskType: type,
-                  location: location,
-                  date: date,
-                  locationLink:
-                      rawTask?['site_details']?['location_link']?.toString() ??
-                      rawTask?['customer_details']?['location_link']
-                          ?.toString(),
-                  points:
-                      points
-                          .replaceAll(' Points', '')
-                          .replaceAll(' points', '')
-                          .trim(),
-                  status: status,
-                  initialStep:
-                      status.toLowerCase().contains('progress') ? 1 : 0,
-                ),
-          ),
-        );
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFF1F5F9)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: typeBgColor,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              type,
-                              style: TextStyle(
-                                color: typeColor,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: statusBgColor,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              status,
-                              style: TextStyle(
-                                color: statusColor,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (status.toLowerCase().contains('complete'))
-                        _ScallopBadge(
-                          label: () {
-                            final s = points
-                                .replaceAll(' Points', '')
-                                .replaceAll(' points', '')
-                                .trim();
-                            return s.startsWith('+') || s.startsWith('-')
-                                ? s
-                                : '+$s';
-                          }(),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    name,
-                    style: GoogleFonts.inter(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      height: 24 / 16,
-                      letterSpacing: -0.31,
-                      color: const Color(0xFF0F172A),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    system,
-                    style: GoogleFonts.inter(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w400,
-                      height: 20 / 14,
-                      letterSpacing: -0.15,
-                      color: const Color(0xFF475569),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.location_on_outlined,
-                        size: 16,
-                        color: AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          location,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      const Icon(
-                        Icons.calendar_today_outlined,
-                        size: 14,
-                        color: AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        date,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1, color: Color(0xFFF1F5F9)),
-          ],
-        ),
-      ),
-    );
+    return TaskCard(task: Map<String, dynamic>.from(taskItem));
   }
 }
 
-/// Scalloped "+50 Points" badge for completed tasks from the Figma task card.
-class _ScallopBadge extends StatelessWidget {
-  final String label;
-  const _ScallopBadge({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: _ScallopPainter(),
-      child: SizedBox(
-        width: 50,
-        height: 50,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF7C3AED),
-                height: 1.1,
-              ),
-            ),
-            const Text(
-              'Points',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: Color(0xFF7C3AED),
-                height: 1.1,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ScallopPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    const bumps = 12;
-    const steps = 180;
-    final center = size.center(Offset.zero);
-    final outer = size.width / 2;
-    final inner = outer * 0.9;
-
-    final path = Path();
-    for (var i = 0; i <= steps; i++) {
-      final t = i / steps * 2 * math.pi;
-      final r = inner + (outer - inner) * (0.5 + 0.5 * math.cos(bumps * t));
-      final p = Offset(
-        center.dx + r * math.cos(t),
-        center.dy + r * math.sin(t),
-      );
-      if (i == 0) {
-        path.moveTo(p.dx, p.dy);
-      } else {
-        path.lineTo(p.dx, p.dy);
-      }
-    }
-    path.close();
-
-    canvas.drawPath(path, Paint()..color = const Color(0xFFF3EAFF));
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = const Color(0xFFE4D2FF)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}

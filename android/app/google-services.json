@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "697448314147",
+    "project_id": "hygen-ecec3",
+    "storage_bucket": "hygen-ecec3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:697448314147:android:5f9ce84e686a3048ac4896",
+        "android_client_info": {
+          "package_name": "com.hygentechnician.hygen_technician"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBI7G3_Qmz_inXBdRhxr844MyjB6-wu20U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

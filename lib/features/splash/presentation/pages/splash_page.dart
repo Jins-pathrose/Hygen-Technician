@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hygen_technician/core/constants/assets.dart';
+import 'package:hygen_technician/core/di/injection.dart';
 import 'package:hygen_technician/core/update/app_update.dart';
 import 'package:hygen_technician/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:hygen_technician/features/auth/presentation/bloc/auth_state.dart';
@@ -19,10 +20,11 @@ class _SplashPageState extends State<SplashPage> {
   void initState() {
     super.initState();
 
-    // Check for updates automatically after the initial screen loads
+    // Check for updates automatically and ensure notification permissions after the initial screen loads
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         context.read<AppUpdateBloc>().add(const AppUpdateCheckRequested());
+        notificationService.requestPermissions();
       }
     });
 
@@ -32,7 +34,9 @@ class _SplashPageState extends State<SplashPage> {
       if (authState is AuthAuthenticated) {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (_) => const MainScreen()),
-        );
+        ).then((_) {
+          notificationService.handlePendingInitialNotification();
+        });
       } else {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (_) => const LoginPage()),

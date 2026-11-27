@@ -1269,10 +1269,18 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       final site = _task?['site_details'] as Map? ??
           widget.rawTask?['site_details'] as Map?;
       final outcome = effectiveOutcome;
-      final tds = site?['tds_value']?.toString() ??
-          site?['input_tds']?.toString() ??
-          site?['water_tds']?.toString();
       final checklist = site?['site_checklist'] as Map?;
+      final inputTds = site?['input_tds']?.toString() ??
+          site?['water_input_tds']?.toString() ??
+          site?['tds_value']?.toString() ??
+          site?['water_tds']?.toString() ??
+          checklist?['water_input_tds']?.toString() ??
+          checklist?['input_tds']?.toString() ??
+          checklist?['tds_value']?.toString();
+      final outputTds = site?['output_tds']?.toString() ??
+          site?['water_output_tds']?.toString() ??
+          checklist?['water_output_tds']?.toString() ??
+          checklist?['output_tds']?.toString();
       final specialTools = site?['special_materials_tools']?.toString();
       final thirdParty = site?['third_party_scope']?.toString();
       final siteNotes = site?['site_notes']?.toString() ??
@@ -1327,8 +1335,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
             ),
             const SizedBox(height: 12),
 
-            if (tds != null && tds.isNotEmpty)
-              _infoRow('Water Input TDS', '$tds ppm'),
+            if (inputTds != null || outputTds != null) ...[
+              _buildTdsComparison(inputTds, outputTds),
+              const SizedBox(height: 12),
+            ],
 
             // Checklist
             if (checklist != null && checklist.isNotEmpty) ...[

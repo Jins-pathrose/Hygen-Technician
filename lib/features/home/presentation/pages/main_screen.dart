@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hygen_technician/core/di/injection.dart';
 import 'package:hygen_technician/features/home/presentation/pages/home_page.dart';
 import 'package:hygen_technician/features/leaderboard/presentation/pages/leaderboard_page.dart';
 import 'package:hygen_technician/features/profile/presentation/pages/profile_page.dart';
@@ -25,6 +26,10 @@ class _MainScreenState extends State<MainScreen> {
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      notificationService.requestPermissions();
+      notificationService.registerDeviceToken();
+    });
   }
 
   @override

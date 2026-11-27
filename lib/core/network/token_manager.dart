@@ -4,6 +4,8 @@ class TokenManager {
   static const String _accessTokenKey = 'access_token';
   static const String _refreshTokenKey = 'refresh_token';
   static const String _userKey = 'user_data';
+  static const String _fcmTokenKey = 'fcm_device_token';
+  static const String _registeredFcmTokenKey = 'registered_fcm_token';
 
   final SharedPreferences _prefs;
 
@@ -30,10 +32,31 @@ class TokenManager {
     return _prefs.getString(_userKey);
   }
 
+  Future<void> saveFcmToken(String token) async {
+    await _prefs.setString(_fcmTokenKey, token);
+  }
+
+  String? getFcmToken() {
+    return _prefs.getString(_fcmTokenKey);
+  }
+
+  Future<void> saveRegisteredFcmToken(String token) async {
+    await _prefs.setString(_registeredFcmTokenKey, token);
+  }
+
+  String? getRegisteredFcmToken() {
+    return _prefs.getString(_registeredFcmTokenKey);
+  }
+
+  Future<void> clearRegisteredFcmToken() async {
+    await _prefs.remove(_registeredFcmTokenKey);
+  }
+
   Future<void> clearTokens() async {
     await _prefs.remove(_accessTokenKey);
     await _prefs.remove(_refreshTokenKey);
     await _prefs.remove(_userKey);
+    await _prefs.remove(_registeredFcmTokenKey);
   }
   
   bool isLoggedIn() {

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:hygen_technician/core/network/api_client.dart';
+import 'package:hygen_technician/features/tasks/data/models/spare_part_model.dart';
 
 class TaskRepository {
   final ApiClient apiClient;
@@ -103,6 +104,8 @@ class TaskRepository {
     required Map<String, dynamic> siteChecklist,
     required String siteVisitOutcome,
     required String additionalNotes,
+    String? inputTds,
+    String? outputTds,
     List<File> photos = const [],
   }) async {
     try {
@@ -116,6 +119,15 @@ class TaskRepository {
         'site_visit_outcome': siteVisitOutcome,
         'additional_notes': additionalNotes,
       };
+
+      if (inputTds != null && inputTds.trim().isNotEmpty) {
+        formMap['input_tds'] = inputTds.trim();
+        formMap['water_input_tds'] = inputTds.trim();
+      }
+      if (outputTds != null && outputTds.trim().isNotEmpty) {
+        formMap['output_tds'] = outputTds.trim();
+        formMap['water_output_tds'] = outputTds.trim();
+      }
 
       final formData = FormData.fromMap(formMap);
 
@@ -160,6 +172,37 @@ class TaskRepository {
         } else if (response.data is Map && response.data['products'] is List) {
           return response.data['products'] as List<dynamic>;
         }
+      }
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<List<SparePartItem>> getSpareParts() async {
+    try {
+      final response = await apiClient.getSpareParts();
+      if (response.statusCode == 200) {
+        final data = response.data;
+        List<dynamic> list = [];
+        if (data is List) {
+          list = data;
+        } else if (data is Map && data['results'] is List) {
+          list = data['results'] as List<dynamic>;
+        } else if (data is Map && data['spare_parts'] is List) {
+          list = data['spare_parts'] as List<dynamic>;
+        }
+        return list
+            .map((item) {
+              if (item is Map<String, dynamic>) {
+                return SparePartItem.fromJson(item);
+              } else if (item is Map) {
+                return SparePartItem.fromJson(Map<String, dynamic>.from(item));
+              }
+              return null;
+            })
+            .whereType<SparePartItem>()
+            .toList();
       }
       return [];
     } catch (_) {

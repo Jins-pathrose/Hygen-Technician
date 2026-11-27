@@ -13,20 +13,6 @@ class TasksBloc extends Bloc<TasksEvent, TasksState> {
     on<TasksSearchChanged>(_onTasksSearchChanged);
   }
 
-  String? _getApiStatusFromFilter(String filter) {
-    switch (filter) {
-      case 'Assigned':
-        return 'assigned';
-      case 'In Progress':
-        return 'in_progress';
-      case 'Completed':
-        return 'completed';
-      case 'Cancelled':
-        return 'cancelled';
-      default:
-        return null;
-    }
-  }
 
   List<dynamic> _applyFilters({
     required List<dynamic> allTasks,
@@ -39,6 +25,11 @@ class TasksBloc extends Bloc<TasksEvent, TasksState> {
       result = result.where((t) {
         final status = (t['status'] ?? '').toString().toLowerCase();
         return status != 'completed' && status != 'cancelled';
+      }).toList();
+    } else if (filter == 'Completed') {
+      result = result.where((t) {
+        final status = (t['status'] ?? '').toString().toLowerCase();
+        return status == 'completed';
       }).toList();
     }
 
@@ -93,8 +84,7 @@ class TasksBloc extends Bloc<TasksEvent, TasksState> {
     }
 
     try {
-      final apiStatus = _getApiStatusFromFilter(currentFilter);
-      final tasks = await taskRepository.getTasks(status: apiStatus);
+      final tasks = await taskRepository.getTasks();
       final filtered = _applyFilters(
         allTasks: tasks,
         filter: currentFilter,
@@ -136,8 +126,7 @@ class TasksBloc extends Bloc<TasksEvent, TasksState> {
     }
 
     try {
-      final apiStatus = _getApiStatusFromFilter(currentFilter);
-      final tasks = await taskRepository.getTasks(status: apiStatus);
+      final tasks = await taskRepository.getTasks();
       final filtered = _applyFilters(
         allTasks: tasks,
         filter: currentFilter,
@@ -165,30 +154,38 @@ class TasksBloc extends Bloc<TasksEvent, TasksState> {
     TasksFilterChanged event,
     Emitter<TasksState> emit,
   ) async {
-    final currentQuery = (state is TasksLoaded)
-        ? (state as TasksLoaded).searchQuery
-        : '';
-
-    emit(const TasksLoading());
-
-    try {
-      final apiStatus = _getApiStatusFromFilter(event.filter);
-      final tasks = await taskRepository.getTasks(status: apiStatus);
+    if (state is TasksLoaded) {
+      final current = state as TasksLoaded;
       final filtered = _applyFilters(
-        allTasks: tasks,
+        allTasks: current.allTasks,
         filter: event.filter,
-        query: currentQuery,
+        query: current.searchQuery,
       );
 
-      emit(TasksLoaded(
-        allTasks: tasks,
-        filteredTasks: filtered,
+      emit(current.copyWith(
         selectedFilter: event.filter,
-        searchQuery: currentQuery,
-        isRefreshing: false,
+        filteredTasks: filtered,
       ));
-    } catch (e) {
-      emit(TasksError('Failed to filter tasks: $e'));
+    } else {
+      emit(const TasksLoading());
+      try {
+        final tasks = await taskRepository.getTasks();
+        final filtered = _applyFilters(
+          allTasks: tasks,
+          filter: event.filter,
+          query: '',
+        );
+
+        emit(TasksLoaded(
+          allTasks: tasks,
+          filteredTasks: filtered,
+          selectedFilter: event.filter,
+          searchQuery: '',
+          isRefreshing: false,
+        ));
+      } catch (e) {
+        emit(TasksError('Failed to filter tasks: $e'));
+      }
     }
   }
 

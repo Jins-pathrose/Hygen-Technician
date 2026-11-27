@@ -51,6 +51,16 @@ class AuthRepository {
   }
 
   Future<void> logout() async {
-    await tokenManager.clearTokens();
+    try {
+      final fcmToken = tokenManager.getRegisteredFcmToken() ?? tokenManager.getFcmToken();
+      if (fcmToken != null && fcmToken.isNotEmpty) {
+        await apiClient.unregisterFcmToken(fcmToken);
+      }
+    } catch (_) {
+      // Do not block logout on notification API failure
+    } finally {
+      await tokenManager.clearRegisteredFcmToken();
+      await apiClient.logout();
+    }
   }
 }
